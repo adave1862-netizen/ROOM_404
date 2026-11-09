@@ -1,0 +1,14 @@
+# Compiled executables
+*.exe
+
+# Object files (compile leftovers)
+*.o
+*.obj
+
+# Code::Blocks build folders
+bin/
+obj/
+
+# Code::Blocks personal IDE files
+*.layout
+*.depend
