@@ -1,0 +1,600 @@
+#include "raylib.h"
+#include <string.h>
+
+// One entry per playable dialogue block. The doc's "After Game 1" section
+// gets its own entry because a mini-game sits between it and the scene before.
+typedef enum
+{
+    CHUNK1,             // Scene 1 (hospital) + Scene 2 (first descent) -> GAME 1
+    CHUNK1_AFTER_GAME1, // photo restored -> GAME 2
+    CHUNK2,             // after Game 2: belongings + hidden frames -> GAME 3
+    CHUNK3,             // the argument memory -> truck flash
+    CHUNK4,             // the realization
+    CHUNK5              // resolution + ending card
+} dialogueChunk;
+
+typedef enum
+{
+    SPEAKER_NONE, // narration / SFX, no name box
+    SPEAKER_RENYE,
+    SPEAKER_YOUNG_RENYE,
+    SPEAKER_GENE,
+    SPEAKER_MOTHER,
+    SPEAKER_MOTHER_VOICE,
+    SPEAKER_FATHER,
+    SPEAKER_SISTER,
+    SPEAKER_VOICE // the unknown whisper in Room 404
+} Speaker;
+
+typedef struct
+{
+    Speaker speaker;
+    const char *text;
+} DialogueLine;
+
+// Turns a Speaker enum into the text shown in the name box
+const char *GetSpeakerName(Speaker s)
+{
+    switch (s)
+    {
+    case SPEAKER_RENYE:
+        return "Renye";
+    case SPEAKER_YOUNG_RENYE:
+        return "Young Renye";
+    case SPEAKER_GENE:
+        return "Doctor Gene";
+    case SPEAKER_MOTHER:
+        return "Mother";
+    case SPEAKER_MOTHER_VOICE:
+        return "Mother's Voice";
+    case SPEAKER_FATHER:
+        return "Father";
+    case SPEAKER_SISTER:
+        return "Sister";
+    case SPEAKER_VOICE:
+        return "Voice";
+    default:
+        return "";
+    }
+}
+
+// Script text. Raylib's default font only has plain ASCII, so em dashes are "--"
+// and ellipses are "...".
+static const DialogueLine chunk1[] = {
+    {SPEAKER_NONE, "A faint heart monitor. Distant, muffled voices."},
+    {SPEAKER_RENYE, "Urgh... w-where... am I?"},
+    {SPEAKER_RENYE, "...Wait. Who am I?"},
+    {SPEAKER_NONE, "He slowly opens his eyes. The fluorescent lights above him blur together."},
+    {SPEAKER_RENYE, "A hospital...? Why am I in a hospital?"},
+    {SPEAKER_NONE, "Sudden ringing in his ears."},
+    {SPEAKER_RENYE, "Ah! My head...!"},
+    {SPEAKER_NONE, "Renye clutches his head as fragments of unfamiliar sounds echo in his mind. A distant horn. Screeching tires. A blinding flash of white."},
+    {SPEAKER_RENYE, "Stop...! What was that...?"},
+    {SPEAKER_NONE, "The sounds abruptly disappear."},
+    {SPEAKER_RENYE, "..."},
+    {SPEAKER_RENYE, "Mom...?"},
+    {SPEAKER_RENYE, "Why was that the first thing that came to mind?"},
+    {SPEAKER_RENYE, "I... I have a mom, don't I?"},
+    {SPEAKER_NONE, "A door opens. Footsteps approach his bedside."},
+    {SPEAKER_GENE, "Ah, you're finally awake. Please, take it easy. Don't try to move around just yet."},
+    {SPEAKER_GENE, "My name is Doctor Gene. You've been through a rather serious incident, and I'm sure you have plenty of questions."},
+    {SPEAKER_RENYE, "An incident? What happened to me? Who am I?!"},
+    {SPEAKER_GENE, "Your name is Renye Gray. You're eighteen years old, and you've been experiencing amnesia following the incident."},
+    {SPEAKER_GENE, "I understand that this is frightening. Right now, your memories may be confused, incomplete, or difficult to access. We need to give you time to recover."},
+    {SPEAKER_RENYE, "Renye... Gray..."},
+    {SPEAKER_RENYE, "...That doesn't sound familiar at all."},
+    {SPEAKER_GENE, "Please don't force yourself to remember everything at once. Rest for now. Your father and sister will be visiting you later."},
+    {SPEAKER_RENYE, "My... father? My sister?"},
+    {SPEAKER_RENYE, "...I have a family?"},
+    {SPEAKER_GENE, "Yes, Renye. And they are worried about you."},
+    {SPEAKER_NONE, "Doctor Gene gives him a reassuring nod before leaving the room."},
+    {SPEAKER_RENYE, "A family..."},
+    {SPEAKER_RENYE, "Then why can't I remember any of them?"},
+    {SPEAKER_RENYE, "...Mom. Why is it only you that comes to mind?"},
+    {SPEAKER_NONE, "Fade to black."},
+    {SPEAKER_NONE, "Heart monitor fading into a low, distorted ringing."},
+    {SPEAKER_RENYE, "I should probably get some sleep..."},
+    {SPEAKER_RENYE, "Everything feels so heavy..."},
+    {SPEAKER_NONE, "His eyes slowly close."},
+    {SPEAKER_NONE, "A distant truck horn. Tires screeching against the road."},
+    {SPEAKER_RENYE, "Huh...?"},
+    {SPEAKER_NONE, "A blinding flash fills the screen."},
+    {SPEAKER_RENYE, "WHAT--?!"},
+    {SPEAKER_NONE, "Silence."},
+    {SPEAKER_RENYE, "..."},
+    {SPEAKER_RENYE, "That... wasn't a normal dream."},
+    {SPEAKER_NONE, "Renye opens his eyes. The hospital bed is gone. He is now standing in a dimly lit room, surrounded by unfamiliar furniture and walls that seem to stretch into darkness."},
+    {SPEAKER_RENYE, "Wait... where am I?!"},
+    {SPEAKER_RENYE, "This isn't my hospital room!"},
+    {SPEAKER_RENYE, "Hello?! Is anybody there?!"},
+    {SPEAKER_NONE, "His voice echoes unnaturally through the empty room."},
+    {SPEAKER_RENYE, "Okay... okay. Calm down, Renye. Panicking isn't going to help."},
+    {SPEAKER_RENYE, "...Although, I don't even know if that name belongs to me."},
+    {SPEAKER_NONE, "A faint, distorted whisper from somewhere in the room."},
+    {SPEAKER_VOICE, "...Renye..."},
+    {SPEAKER_RENYE, "Who's there?!"},
+    {SPEAKER_NONE, "Silence. He notices a torn photograph lying on a nearby table."},
+    {SPEAKER_RENYE, "Hm? What's this?"},
+    {SPEAKER_RENYE, "A photograph...?"},
+    {SPEAKER_NONE, "He picks it up. The image shows a younger Renye standing beside a woman, both smiling at the camera. A computer is visible in the background."},
+    {SPEAKER_RENYE, "...Is that me?"},
+    {SPEAKER_RENYE, "And this woman... is she my mom?"},
+    {SPEAKER_NONE, "He stares at the photograph for a moment."},
+    {SPEAKER_RENYE, "Why does this feel so familiar...?"},
+    {SPEAKER_NONE, "A sudden burst of static. A woman's angry voice cuts through the silence."},
+    {SPEAKER_MOTHER_VOICE, "I WISH YOU WERE A DIFFERENT SON!"},
+    {SPEAKER_RENYE, "AH--!"},
+    {SPEAKER_NONE, "He drops the photograph."},
+    {SPEAKER_RENYE, "W-what was that?!"},
+    {SPEAKER_RENYE, "...That voice..."},
+    {SPEAKER_RENYE, "No. No way. A mother wouldn't say something like that to her own son..."},
+    {SPEAKER_NONE, "He slowly picks the photograph back up."},
+    {SPEAKER_RENYE, "Unless... something happened between us?"},
+    {SPEAKER_RENYE, "Why does hearing those words hurt so much?"},
+    {SPEAKER_NONE, "He looks toward a locked door at the end of the room."},
+    {SPEAKER_RENYE, "Whatever this place is, that photograph must mean something."},
+    {SPEAKER_RENYE, "And if I want answers, I guess I'll have to start here."},
+    {SPEAKER_NONE, "The door clicks open."},
+    {SPEAKER_RENYE, "...Right. One step at a time."},
+    // end of chunk -> main.c launches: Transition to GAME 1 -- BROKEN MEMORY.
+};
+
+static const DialogueLine chunk1_after_game1[] = {
+    {SPEAKER_NONE, "The photograph has been restored. The image becomes clearer, revealing Renye proudly holding a small computer project beside his mother."},
+    {SPEAKER_RENYE, "So... that's really me."},
+    {SPEAKER_RENYE, "And I'm holding some kind of computer project?"},
+    {SPEAKER_RENYE, "Heh. Was I some sort of tech geek?"},
+    {SPEAKER_NONE, "He studies his younger self. His smile slowly fades as another faint memory surfaces."},
+    {SPEAKER_MOTHER_VOICE, "You're capable of so much more, Renye. Why settle for this?"},
+    {SPEAKER_RENYE, "...Huh?"},
+    {SPEAKER_RENYE, "Why does that sound familiar?"},
+    {SPEAKER_NONE, "A low rumble passes through the room."},
+    {SPEAKER_RENYE, "Okay. I'm officially starting to hate this place."},
+    {SPEAKER_NONE, "He notices another doorway opening. Beyond it stands a large landscape painting, its scenery strangely familiar despite its distorted appearance."},
+    {SPEAKER_RENYE, "First a broken photograph, and now a giant painting?"},
+    {SPEAKER_RENYE, "What is this place, some kind of creepy art gallery?"},
+    {SPEAKER_NONE, "He cautiously approaches the painting."},
+    {SPEAKER_RENYE, "...Wait."},
+    {SPEAKER_RENYE, "There's something behind this, isn't there?"},
+    // end of chunk -> main.c launches: Transition to GAME 2 -- FRAGMENTS OF A FORGOTTEN LIFE.
+};
+
+static const DialogueLine chunk2[] = {
+    {SPEAKER_NONE, "The painting shifts, revealing a hidden section of the room containing several personal belongings."},
+    {SPEAKER_RENYE, "Whoa... there's a whole bunch of stuff back here."},
+    {SPEAKER_NONE, "He approaches a familiar-looking bag."},
+    {SPEAKER_RENYE, "This bag..."},
+    {SPEAKER_RENYE, "I know this bag."},
+    {SPEAKER_RENYE, "I used to carry my laptop and my Arduino kits in here, didn't I?"},
+    {SPEAKER_NONE, "He opens it and finds a worn journal."},
+    {SPEAKER_RENYE, "And this journal... I used to write down my projects and the things I wanted to build."},
+    {SPEAKER_NONE, "He flips through the pages. Most of the writing is blurred, but sketches of circuits and code remain visible."},
+    {SPEAKER_RENYE, "Heh. Even my handwriting looks familiar."},
+    {SPEAKER_RENYE, "Although, judging by these diagrams, I must've spent way too much time staring at code."},
+    {SPEAKER_NONE, "He finds an old laptop."},
+    {SPEAKER_RENYE, "Oh, there's my laptop!"},
+    {SPEAKER_NONE, "He opens it. The screen flickers, displaying lines of corrupted code."},
+    {SPEAKER_RENYE, "Ugh... error messages."},
+    {SPEAKER_RENYE, "Somehow, even without remembering my life, looking at those makes me want to fix them."},
+    {SPEAKER_RENYE, "That's... strange."},
+    {SPEAKER_NONE, "He notices a pair of glasses beside the laptop."},
+    {SPEAKER_RENYE, "And these are mine, too?"},
+    {SPEAKER_RENYE, "Why do I recognize all this stuff, but not the life I lived with it?"},
+    {SPEAKER_NONE, "Finally, he notices a small necklace with a flower-shaped pendant."},
+    {SPEAKER_RENYE, "Hm? What's this?"},
+    {SPEAKER_RENYE, "A flower pendant..."},
+    {SPEAKER_NONE, "He holds it in his palm. For a brief moment, he hears a soft, indistinct laugh."},
+    {SPEAKER_RENYE, "...Someone was wearing this."},
+    {SPEAKER_RENYE, "I think..."},
+    {SPEAKER_NONE, "The sound vanishes."},
+    {SPEAKER_RENYE, "Wait. Why can I remember these little things?"},
+    {SPEAKER_RENYE, "I can't even remember my own family, yet I recognize a bag, a journal, and a bunch of old gadgets."},
+    {SPEAKER_RENYE, "It's almost like my memories are... corrupted data."},
+    {SPEAKER_NONE, "He pauses, looking at the necklace."},
+    {SPEAKER_RENYE, "But why does this one feel different?"},
+    {SPEAKER_RENYE, "Everything else reminds me of who I might've been."},
+    {SPEAKER_RENYE, "This... feels like someone I'm missing."},
+    {SPEAKER_NONE, "A faint creaking sound comes from a wall nearby."},
+    {SPEAKER_RENYE, "Huh? What was that?"},
+    {SPEAKER_NONE, "He examines the wall and discovers a narrow seam concealed behind a shelf. Pressing against it reveals a hidden compartment containing four picture frames and an empty space."},
+    {SPEAKER_RENYE, "Seriously? Another hidden compartment?"},
+    {SPEAKER_RENYE, "Okay, this place is definitely trying to tell me something."},
+    {SPEAKER_NONE, "He examines the four pictures. Their contents are too faded to make out clearly."},
+    {SPEAKER_RENYE, "Four pictures... and one empty space."},
+    {SPEAKER_RENYE, "Why leave a space for something that's missing?"},
+    {SPEAKER_NONE, "He notices that the flower pendant fits into a small indentation beneath the frames."},
+    {SPEAKER_RENYE, "...Wait a second."},
+    {SPEAKER_RENYE, "Is this necklace supposed to go here?"},
+    {SPEAKER_NONE, "A quiet click echoes through the room. The picture frames illuminate one by one."},
+    {SPEAKER_RENYE, "Okay... whatever happens next, I have a feeling I'm not going to like it."},
+    {SPEAKER_NONE, "The room darkens. A familiar voice echoes from behind him."},
+    {SPEAKER_MOTHER_VOICE, "Renye, we need to talk."},
+    {SPEAKER_NONE, "Renye freezes."},
+    {SPEAKER_MOTHER_VOICE, "...Mom?"},
+    // end of chunk -> main.c launches: Transition to GAME 3 -- THE LAST CONVERSATION.
+};
+
+static const DialogueLine chunk3[] = {
+    {SPEAKER_NONE, "The four pictures become fragments of a memory. The surroundings slowly transform into a familiar family home."},
+    {SPEAKER_NONE, "A clock ticking. Distant household sounds."},
+    {SPEAKER_RENYE, "What's happening...?"},
+    {SPEAKER_RENYE, "This place..."},
+    {SPEAKER_RENYE, "I've seen it before, haven't I?"},
+    {SPEAKER_NONE, "A younger version of Renye appears, standing across from his mother in the living room. The scene plays like a memory he is watching from outside his own body."},
+    {SPEAKER_YOUNG_RENYE, "Mom... can we talk for a minute?"},
+    {SPEAKER_MOTHER, "Of course, sweetheart. Is something wrong?"},
+    {SPEAKER_YOUNG_RENYE, "...It's about the competitions. And the projects. And everything you've been asking me to do."},
+    {SPEAKER_MOTHER, "What about them? You know how important these opportunities are for your future."},
+    {SPEAKER_YOUNG_RENYE, "I know, Mom. I know you're proud of me, and I appreciate everything you've done."},
+    {SPEAKER_YOUNG_RENYE, "But lately, it feels like nothing I do is ever enough."},
+    {SPEAKER_MOTHER, "What do you mean? You've accomplished so much already!"},
+    {SPEAKER_YOUNG_RENYE, "Exactly! And every time I accomplish something, you immediately start talking about the next competition, the next project, the next achievement!"},
+    {SPEAKER_YOUNG_RENYE, "I can't even enjoy what I've done before you start expecting something greater from me!"},
+    {SPEAKER_MOTHER, "Renye, I'm only pushing you because I know what you're capable of. You have a gift that not everyone gets."},
+    {SPEAKER_YOUNG_RENYE, "But it's MY gift, Mom!"},
+    {SPEAKER_YOUNG_RENYE, "Programming used to be something I loved doing. I used to build things because I wanted to see if I could make them work!"},
+    {SPEAKER_YOUNG_RENYE, "Now, every time I sit in front of my computer, all I can think about is whether you're going to be disappointed in me if I fail!"},
+    {SPEAKER_MOTHER, "That's not fair. Everything I've done has been for your future!"},
+    {SPEAKER_YOUNG_RENYE, "And what about my present?!"},
+    {SPEAKER_YOUNG_RENYE, "What about what I want NOW?!"},
+    {SPEAKER_NONE, "His mother falls silent for a moment, visibly struggling to respond."},
+    {SPEAKER_MOTHER, "Do you have any idea how much I've sacrificed to give you these opportunities?"},
+    {SPEAKER_YOUNG_RENYE, "I never asked you to turn my entire life into a competition!"},
+    {SPEAKER_YOUNG_RENYE, "I just want to enjoy what I love without feeling like I owe you something every single time I succeed!"},
+    {SPEAKER_MOTHER, "So all those opportunities I've given you mean nothing?"},
+    {SPEAKER_YOUNG_RENYE, "That's not what I'm saying!"},
+    {SPEAKER_MOTHER, "Then what ARE you saying, Renye?!"},
+    {SPEAKER_YOUNG_RENYE, "I'm saying that I'm tired!"},
+    {SPEAKER_YOUNG_RENYE, "I'm tired of having to prove that I'm good enough for you!"},
+    {SPEAKER_NONE, "Silence. His mother stares at him, hurt and anger building in her expression."},
+    {SPEAKER_MOTHER, "...After everything I've done for you, this is what you think of me?"},
+    {SPEAKER_YOUNG_RENYE, "Mom, please. That's not what I--"},
+    {SPEAKER_MOTHER, "Maybe I've been wrong about you."},
+    {SPEAKER_NONE, "A pause. Her voice grows colder."},
+    {SPEAKER_MOTHER, "Maybe I've expected too much from someone who doesn't even appreciate what he has."},
+    {SPEAKER_YOUNG_RENYE, "..."},
+    {SPEAKER_MOTHER, "I thought you were different, Renye. I thought you understood what it meant to have a future."},
+    {SPEAKER_YOUNG_RENYE, "Please stop..."},
+    {SPEAKER_MOTHER, "Sometimes, I wonder if you even want to become anything at all!"},
+    {SPEAKER_YOUNG_RENYE, "Mom..."},
+    {SPEAKER_MOTHER, "I WISH YOU WERE A DIFFERENT SON!"},
+    {SPEAKER_NONE, "Silence."},
+    {SPEAKER_NONE, "The words hang in the air. His mother immediately realizes what she has said."},
+    {SPEAKER_MOTHER, "...Renye, I..."},
+    {SPEAKER_MOTHER, "I didn't mean--"},
+    {SPEAKER_YOUNG_RENYE, "...You know what?"},
+    {SPEAKER_YOUNG_RENYE, "I can't do this anymore."},
+    {SPEAKER_MOTHER, "Renye, wait. Please, let me explain--"},
+    {SPEAKER_YOUNG_RENYE, "No!"},
+    {SPEAKER_YOUNG_RENYE, "You've said enough!"},
+    {SPEAKER_NONE, "He turns toward the door, tears forming in his eyes."},
+    {SPEAKER_MOTHER, "Renye! Don't leave like this!"},
+    {SPEAKER_YOUNG_RENYE, "Just leave me alone!"},
+    {SPEAKER_NONE, "He storms out. The front door slams shut."},
+    {SPEAKER_NONE, "His mother stands motionless, staring at the door."},
+    {SPEAKER_MOTHER, "...Oh, Renye."},
+    {SPEAKER_MOTHER, "What have I done?"},
+    {SPEAKER_NONE, "She reaches for her flower pendant, her hands trembling."},
+    {SPEAKER_MOTHER, "I didn't mean any of that..."},
+    {SPEAKER_NONE, "She looks toward the door, then rushes after him."},
+    {SPEAKER_NONE, "The memory begins to distort. The ticking clock becomes louder, faster, almost unbearable."},
+    {SPEAKER_RENYE, "No..."},
+    {SPEAKER_RENYE, "Wait. I remember this..."},
+    {SPEAKER_RENYE, "I was angry. I was so angry that I didn't even look where I was going..."},
+    {SPEAKER_NONE, "Footsteps running. Traffic grows louder."},
+    {SPEAKER_RENYE, "That road..."},
+    {SPEAKER_RENYE, "THE TRUCK!"},
+    {SPEAKER_NONE, "A blinding white flash consumes the screen."},
+    {SPEAKER_NONE, "Silence."},
+};
+
+static const DialogueLine chunk4[] = {
+    {SPEAKER_NONE, "Renye stands in darkness. The reconstructed memory is frozen at the moment he steps into the road."},
+    {SPEAKER_RENYE, "...No."},
+    {SPEAKER_RENYE, "No, no, no..."},
+    {SPEAKER_RENYE, "I remember now. I ran away from home, and I..."},
+    {SPEAKER_NONE, "He clutches his head. Fragments of the accident begin playing around him."},
+    {SPEAKER_NONE, "A truck horn. Screeching tires. A desperate shout."},
+    {SPEAKER_MOTHER_VOICE, "RENYE!"},
+    {SPEAKER_RENYE, "...Mom?"},
+    {SPEAKER_NONE, "The memory continues. His mother, who had chased after him, sees the truck approaching and rushes toward him."},
+    {SPEAKER_NONE, "Running footsteps. A sudden impact."},
+    {SPEAKER_NONE, "The scene slows as she pushes Renye out of the truck's path."},
+    {SPEAKER_NONE, "Renye falls onto the roadside. His mother collapses nearby."},
+    {SPEAKER_YOUNG_RENYE, "M-Mom...?"},
+    {SPEAKER_NONE, "He crawls toward her, terrified and confused."},
+    {SPEAKER_YOUNG_RENYE, "Mom! Mom, please!"},
+    {SPEAKER_YOUNG_RENYE, "Get up! Please, get up!"},
+    {SPEAKER_NONE, "His mother struggles to open her eyes. She reaches weakly toward him."},
+    {SPEAKER_MOTHER, "...Renye..."},
+    {SPEAKER_YOUNG_RENYE, "I'm here! I'm right here!"},
+    {SPEAKER_YOUNG_RENYE, "Please, someone help her! PLEASE!"},
+    {SPEAKER_NONE, "Her hand touches his cheek."},
+    {SPEAKER_MOTHER, "...My boy..."},
+    {SPEAKER_NONE, "She struggles to speak, her voice barely audible."},
+    {SPEAKER_MOTHER, "I'm... so sorry..."},
+    {SPEAKER_MOTHER, "I should've listened..."},
+    {SPEAKER_YOUNG_RENYE, "Mom...? What are you talking about?"},
+    {SPEAKER_YOUNG_RENYE, "Please, don't leave me..."},
+    {SPEAKER_NONE, "She looks at him one last time."},
+    {SPEAKER_MOTHER, "I love you, Renye..."},
+    {SPEAKER_NONE, "Her hand falls still."},
+    {SPEAKER_NONE, "The world fades into a muffled ringing. Emergency sirens approach in the distance."},
+    {SPEAKER_NONE, "The memory shatters."},
+    {SPEAKER_NONE, "Renye falls to his knees in Room 404."},
+    {SPEAKER_RENYE, "...No..."},
+    {SPEAKER_RENYE, "...No, that can't be true."},
+    {SPEAKER_RENYE, "She... she saved me?"},
+    {SPEAKER_NONE, "He stares at his trembling hands."},
+    {SPEAKER_RENYE, "All this time, I thought I was looking for her..."},
+    {SPEAKER_RENYE, "And she was..."},
+    {SPEAKER_NONE, "His voice breaks."},
+    {SPEAKER_RENYE, "She died saving me."},
+    {SPEAKER_NONE, "Silence."},
+    {SPEAKER_RENYE, "Because I ran away."},
+    {SPEAKER_RENYE, "Because I was angry."},
+    {SPEAKER_RENYE, "Because I couldn't even stay long enough to hear her out..."},
+    {SPEAKER_NONE, "He covers his face as tears begin to fall."},
+    {SPEAKER_RENYE, "If I hadn't left..."},
+    {SPEAKER_RENYE, "If I had just stayed..."},
+    {SPEAKER_RENYE, "Maybe she would still be here."},
+    {SPEAKER_NONE, "The room trembles. The walls begin to crack, and the pictures fall from their frames."},
+    {SPEAKER_RENYE, "WHY?!"},
+    {SPEAKER_RENYE, "Why did you have to follow me?!"},
+    {SPEAKER_RENYE, "You didn't have to do that!"},
+    {SPEAKER_NONE, "He slams his fist against the floor."},
+    {SPEAKER_RENYE, "You were the one who kept pushing me! You were the one who made me feel like I was never enough!"},
+    {SPEAKER_RENYE, "And now..."},
+    {SPEAKER_NONE, "His voice fades."},
+    {SPEAKER_RENYE, "...Now I can't even tell you how much I hated those words."},
+    {SPEAKER_NONE, "He looks up, tears streaming down his face."},
+    {SPEAKER_RENYE, "But I never wanted you to die..."},
+    {SPEAKER_RENYE, "I never wanted this to be the last thing between us."},
+    {SPEAKER_NONE, "A faint light appears in the darkness. His mother's voice echoes softly."},
+    {SPEAKER_MOTHER_VOICE, "Renye..."},
+    {SPEAKER_NONE, "He looks around."},
+    {SPEAKER_RENYE, "...Mom?"},
+    {SPEAKER_NONE, "A final memory appears: his mother sitting beside him as a child, helping him with a small programming project. She smiles as he excitedly shows her what he has created."},
+    {SPEAKER_MOTHER, "Look at you! You made all of this yourself?"},
+    {SPEAKER_YOUNG_RENYE, "Yep! I wanted to see if I could make it work!"},
+    {SPEAKER_MOTHER, "That's wonderful, sweetheart."},
+    {SPEAKER_NONE, "The memory shifts. Her smile fades as she looks at the project."},
+    {SPEAKER_MOTHER, "Imagine what else you could accomplish if you worked even harder."},
+    {SPEAKER_NONE, "The memory dissolves."},
+    {SPEAKER_RENYE, "...Even back then."},
+    {SPEAKER_RENYE, "You were proud of me..."},
+    {SPEAKER_RENYE, "But somewhere along the way, being proud of me turned into expecting more from me."},
+    {SPEAKER_NONE, "He takes a shaky breath."},
+    {SPEAKER_RENYE, "I wish you had listened to me, Mom."},
+    {SPEAKER_RENYE, "I wish I had stayed long enough to tell you that I still loved you..."},
+    {SPEAKER_NONE, "He lowers his head."},
+    {SPEAKER_RENYE, "...I don't know if I can ever stop hurting."},
+    {SPEAKER_RENYE, "But I don't want my last memory of you to be that argument."},
+    {SPEAKER_NONE, "The flower pendant glows softly in his palm."},
+    {SPEAKER_RENYE, "You made mistakes, Mom."},
+    {SPEAKER_RENYE, "And so did I."},
+    {SPEAKER_RENYE, "But I know you loved me."},
+    {SPEAKER_RENYE, "...And I loved you, too."},
+    {SPEAKER_NONE, "The room grows quiet. The cracks in the walls begin to close, and a doorway appears at the far end."},
+    {SPEAKER_RENYE, "...I think I understand now."},
+    {SPEAKER_NONE, "He stands and walks toward the doorway."},
+    {SPEAKER_RENYE, "I can't change what happened."},
+    {SPEAKER_RENYE, "But I can remember you for more than the things we said when we were angry."},
+    {SPEAKER_NONE, "He steps through the doorway."},
+    {SPEAKER_NONE, "Fade to white."},
+};
+
+static const DialogueLine chunk5[] = {
+    {SPEAKER_NONE, "A steady heart monitor. Morning birds outside the window."},
+    {SPEAKER_NONE, "Renye slowly opens his eyes. He is back in the hospital bed."},
+    {SPEAKER_RENYE, "...Where..."},
+    {SPEAKER_NONE, "He looks around. The familiar hospital room comes into focus."},
+    {SPEAKER_RENYE, "...I'm back."},
+    {SPEAKER_NONE, "He touches his face, realizing that his cheeks are wet."},
+    {SPEAKER_RENYE, "Was that all a dream?"},
+    {SPEAKER_NONE, "He looks at his hand. The flower pendant rests in his palm."},
+    {SPEAKER_RENYE, "...No."},
+    {SPEAKER_RENYE, "It was real."},
+    {SPEAKER_NONE, "The door opens. His father and sister rush to his bedside."},
+    {SPEAKER_SISTER, "Renye?!"},
+    {SPEAKER_SISTER, "Oh my God, you're awake!"},
+    {SPEAKER_NONE, "She hugs him carefully, trying not to disturb his injuries."},
+    {SPEAKER_FATHER, "Son..."},
+    {SPEAKER_NONE, "His father pauses, struggling to find the right words."},
+    {SPEAKER_FATHER, "We were so worried about you."},
+    {SPEAKER_RENYE, "...Dad."},
+    {SPEAKER_NONE, "His father freezes at the familiar word."},
+    {SPEAKER_FATHER, "You... you remember me?"},
+    {SPEAKER_RENYE, "Some things are still blurry."},
+    {SPEAKER_RENYE, "But I remember you. And I remember my sister."},
+    {SPEAKER_NONE, "His sister wipes her tears."},
+    {SPEAKER_SISTER, "We wanted to tell you everything, Renye. We just didn't know how."},
+    {SPEAKER_RENYE, "...I know."},
+    {SPEAKER_NONE, "A long silence settles over the room."},
+    {SPEAKER_RENYE, "I remember Mom, too."},
+    {SPEAKER_NONE, "His father lowers his gaze. His sister grips the edge of the bed, unable to hide her grief."},
+    {SPEAKER_FATHER, "...Then you know what happened?"},
+    {SPEAKER_RENYE, "Yeah."},
+    {SPEAKER_NONE, "He looks down at the pendant."},
+    {SPEAKER_RENYE, "I remember everything."},
+    {SPEAKER_NONE, "His sister begins to cry. Renye reaches out and takes her hand."},
+    {SPEAKER_RENYE, "I'm sorry..."},
+    {SPEAKER_RENYE, "I know we all lost her."},
+    {SPEAKER_NONE, "His father places a hand on Renye's shoulder."},
+    {SPEAKER_FATHER, "You don't have to carry this alone, son."},
+    {SPEAKER_RENYE, "...I know, Dad."},
+    {SPEAKER_NONE, "He looks toward the window. Sunlight filters into the room."},
+    {SPEAKER_NONE, "Several days later. Renye sits beside the hospital window, holding his journal. His family has left him to rest."},
+    {SPEAKER_RENYE, "For the longest time, I thought the only way to make Mom proud was to keep achieving more."},
+    {SPEAKER_RENYE, "Another competition. Another project. Another accomplishment."},
+    {SPEAKER_RENYE, "And every time I succeeded, I thought I had to do even better just to prove that I was worth being proud of."},
+    {SPEAKER_NONE, "He opens his journal to a page containing an old programming sketch."},
+    {SPEAKER_RENYE, "But that's not why I started programming in the first place."},
+    {SPEAKER_RENYE, "I started because I was curious."},
+    {SPEAKER_RENYE, "Because I wanted to create something that didn't exist before."},
+    {SPEAKER_RENYE, "Because I loved the feeling of making something work after countless attempts."},
+    {SPEAKER_NONE, "He smiles faintly."},
+    {SPEAKER_RENYE, "I don't want to lose that part of myself again."},
+    {SPEAKER_NONE, "He gently closes the journal and holds the flower pendant."},
+    {SPEAKER_RENYE, "Mom... I wish we had more time."},
+    {SPEAKER_RENYE, "I wish we could've talked one last time without hurting each other."},
+    {SPEAKER_RENYE, "But I can't change the past."},
+    {SPEAKER_RENYE, "And I can't spend the rest of my life trying to repay you for saving mine."},
+    {SPEAKER_NONE, "He takes a deep breath."},
+    {SPEAKER_RENYE, "So I'll keep going."},
+    {SPEAKER_RENYE, "Not because I have to prove something to you."},
+    {SPEAKER_RENYE, "Not because I'm afraid of disappointing you."},
+    {SPEAKER_RENYE, "But because this is something I love."},
+    {SPEAKER_RENYE, "And maybe, someday, I'll become someone I'm proud of, too."},
+    {SPEAKER_NONE, "He places the pendant carefully beside his journal."},
+    {SPEAKER_RENYE, "I'll remember you, Mom."},
+    {SPEAKER_RENYE, "Not just for how we ended..."},
+    {SPEAKER_RENYE, "But for all the moments that came before it."},
+    {SPEAKER_NONE, "The camera slowly moves toward the hospital window as sunlight fills the room."},
+    {SPEAKER_RENYE, "...Thank you for loving me."},
+    {SPEAKER_RENYE, "I'll take it from here."},
+    {SPEAKER_NONE, "Fade to black."},
+    {SPEAKER_NONE, "END -- ROOM 404"},
+    {SPEAKER_NONE, "Some memories are lost. Others are buried for a reason. But healing begins when we finally find the courage to remember."},
+};
+
+// Lets main.c pick an array by its dialogueChunk value
+typedef struct
+{
+    const DialogueLine *lines;
+    int count;
+} ChunkData;
+
+#define ARRAY_COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
+
+static const ChunkData chunks[] = {
+    {chunk1, ARRAY_COUNT(chunk1)},
+    {chunk1_after_game1, ARRAY_COUNT(chunk1_after_game1)},
+    {chunk2, ARRAY_COUNT(chunk2)},
+    {chunk3, ARRAY_COUNT(chunk3)},
+    {chunk4, ARRAY_COUNT(chunk4)},
+    {chunk5, ARRAY_COUNT(chunk5)},
+};
+
+// Copies src into dst and swaps spaces for '\n' so each line fits maxWidth pixels.
+// Wrapping the WHOLE line up front (instead of the partly-typed text) stops words
+// from jumping to the next row mid-typewriter.
+void WrapText(const char *src, char *dst, int maxWidth, int fontSize)
+{
+    strcpy(dst, src);
+    int lineStart = 0;
+    int lastSpace = -1;
+
+    for (int i = 0; dst[i] != '\0'; i++)
+    {
+        if (dst[i] == ' ')
+            lastSpace = i;
+
+        char saved = dst[i + 1];
+        dst[i + 1] = '\0';
+        int width = MeasureText(dst + lineStart, fontSize);
+        dst[i + 1] = saved;
+
+        if (width > maxWidth && lastSpace > lineStart)
+        {
+            dst[lastSpace] = '\n';
+            lineStart = lastSpace + 1;
+            lastSpace = -1;
+        }
+    }
+}
+
+int main(void)
+{
+    InitWindow(800, 450, "Room 404");
+
+    dialogueChunk activeChunk = CHUNK1; // change this to play a different chunk
+    const DialogueLine *lines = chunks[activeChunk].lines;
+    int lineCount = chunks[activeChunk].count;
+    int lineIndex = 0;
+    bool dialogueDone = false;
+
+    char wrappedText[500]; // current line, already wrapped
+    char currentText[500] = "\0";
+    float textTimer = 0.0f;
+    float textSpeed = 0.03f;
+    int letterCount = 0;
+    WrapText(lines[lineIndex].text, wrappedText, 660, 20);
+    int totalLetters = strlen(wrappedText);
+
+    SetTargetFPS(60);
+
+    while (!WindowShouldClose())
+    {
+        // Update text reveal
+        if (!dialogueDone && letterCount < totalLetters)
+        {
+            textTimer += GetFrameTime();
+
+            if (textTimer >= textSpeed)
+            {
+                letterCount++;
+                strncpy(currentText, wrappedText, letterCount);
+                currentText[letterCount] = '\0';
+                textTimer = 0.0f;
+            }
+        }
+
+        // Click: finish the line first, then advance
+        if (!dialogueDone && (IsKeyPressed(KEY_SPACE) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)))
+        {
+            if (letterCount < totalLetters)
+            {
+                letterCount = totalLetters;
+                strcpy(currentText, wrappedText);
+            }
+            else
+            {
+                lineIndex++;
+                if (lineIndex >= lineCount)
+                {
+                    g1Update(&dialogueDone); // this is the "I'm finished" report main.c will watch for
+                }
+                else
+                {
+                    // reset the typewriter for the new line
+                    letterCount = 0;
+                    textTimer = 0.0f;
+                    currentText[0] = '\0';
+                    WrapText(lines[lineIndex].text, wrappedText, 660, 20);
+                    totalLetters = strlen(wrappedText);
+                }
+            }
+        }
+
+        // Draw
+        BeginDrawing();
+        ClearBackground(BLACK);
+
+        if (!dialogueDone)
+        {
+            // Dialogue box
+            DrawRectangle(50, 280, 700, 120, DARKGRAY);
+            DrawRectangleLines(50, 280, 700, 120, WHITE);
+
+            // Name box (only if someone is actually speaking)
+            if (lines[lineIndex].speaker != SPEAKER_NONE)
+            {
+                DrawRectangle(50, 245, 200, 35, GRAY);
+                DrawRectangleLines(50, 245, 200, 35, WHITE);
+                DrawText(GetSpeakerName(lines[lineIndex].speaker), 62, 252, 20, WHITE);
+            }
+
+            DrawText(currentText, 70, 292, 20, WHITE);
+        }
+        else
+        {
+            DrawText("Dialogue finished!", 280, 210, 24, WHITE);
+        }
+
+        EndDrawing();
+    }
+
+    CloseWindow();
+    return 0;
+}
