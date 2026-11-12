@@ -18,7 +18,7 @@ typedef enum
     SPEAKER_NONE, // narration / SFX, no name box
     SPEAKER_RENYE,
     SPEAKER_YOUNG_RENYE,
-    SPEAKER_GENE,
+    SPEAKER_GENE, // THE DOCTOR
     SPEAKER_MOTHER,
     SPEAKER_MOTHER_VOICE,
     SPEAKER_FATHER,
@@ -436,7 +436,7 @@ static const DialogueLine chunk5[] = {
     {SPEAKER_NONE, "He smiles faintly."},
     {SPEAKER_RENYE, "I don't want to lose that part of myself again."},
     {SPEAKER_NONE, "He gently closes the journal and holds the flower pendant."},
-    {SPEAKER_RENYE, "Mom... I wish we had more time."},
+    #define ARRAY_COUNT(a)((int)(sizeof(a) / sizeof((a)[0]))){SPEAKER_RENYE, "Mom... I wish we had more time."},
     {SPEAKER_RENYE, "I wish we could've talked one last time without hurting each other."},
     {SPEAKER_RENYE, "But I can't change the past."},
     {SPEAKER_RENYE, "And I can't spend the rest of my life trying to repay you for saving mine."},
