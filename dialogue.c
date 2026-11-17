@@ -1,5 +1,23 @@
+#ifndef DIALOGUE_H
+#define DIALOGUE_H
+
+// Dialogue "cartridge" for Room 404.
+// Include this from main.c ONLY (everything here is static, so a second
+// .c file including it would get its own private copy of the state).
+//
+// Usage from main.c:
+//   dialogueSetup(CHUNK1);                    // once, when entering a dialogue state
+//   while in that state:
+//       if (dialogueUpdate() == G_FINISHED)   // every frame
+//           -> move on to the next state (e.g. Game 1)
+//       dialogueDraw();                       // every frame, between Begin/EndDrawing
+
 #include "raylib.h"
 #include <string.h>
+#include "common.h"
+
+#define DIALOGUE_FONT_SIZE 20
+#define DIALOGUE_WRAP_WIDTH 660
 
 // One entry per playable dialogue block. The doc's "After Game 1" section
 // gets its own entry because a mini-game sits between it and the scene before.
@@ -33,7 +51,7 @@ typedef struct
 } DialogueLine;
 
 // Turns a Speaker enum into the text shown in the name box
-const char *GetSpeakerName(Speaker s)
+static const char *GetSpeakerName(Speaker s)
 {
     switch (s)
     {
@@ -436,7 +454,7 @@ static const DialogueLine chunk5[] = {
     {SPEAKER_NONE, "He smiles faintly."},
     {SPEAKER_RENYE, "I don't want to lose that part of myself again."},
     {SPEAKER_NONE, "He gently closes the journal and holds the flower pendant."},
-    #define ARRAY_COUNT(a)((int)(sizeof(a) / sizeof((a)[0]))){SPEAKER_RENYE, "Mom... I wish we had more time."},
+    {SPEAKER_RENYE, "Mom... I wish we had more time."},
     {SPEAKER_RENYE, "I wish we could've talked one last time without hurting each other."},
     {SPEAKER_RENYE, "But I can't change the past."},
     {SPEAKER_RENYE, "And I can't spend the rest of my life trying to repay you for saving mine."},
@@ -458,7 +476,8 @@ static const DialogueLine chunk5[] = {
     {SPEAKER_NONE, "Some memories are lost. Others are buried for a reason. But healing begins when we finally find the courage to remember."},
 };
 
-// Lets main.c pick an array by its dialogueChunk value
+// Lets dialogueSetup pick an array by its dialogueChunk value.
+// IMPORTANT: the order here must match the order of the dialogueChunk enum.
 typedef struct
 {
     const DialogueLine *lines;
@@ -479,7 +498,7 @@ static const ChunkData chunks[] = {
 // Copies src into dst and swaps spaces for '\n' so each line fits maxWidth pixels.
 // Wrapping the WHOLE line up front (instead of the partly-typed text) stops words
 // from jumping to the next row mid-typewriter.
-void WrapText(const char *src, char *dst, int maxWidth, int fontSize)
+static void WrapText(const char *src, char *dst, int maxWidth, int fontSize)
 {
     strcpy(dst, src);
     int lineStart = 0;
@@ -504,97 +523,127 @@ void WrapText(const char *src, char *dst, int maxWidth, int fontSize)
     }
 }
 
-int main(void)
+// ---------------------------------------------------------------------------
+// State (file-level so setup / update / draw can all see it).
+// Everything in this block is reset by dialogueSetup().
+// ---------------------------------------------------------------------------
+static const DialogueLine *lines = NULL; // script of the chunk currently playing
+static int lineCount = 0;
+static int lineIndex = 0;
+
+static char wrappedText[500]; // current line, already wrapped
+static char currentText[500]; // the part of it revealed so far
+static float textTimer = 0.0f;
+static int letterCount = 0;
+static int totalLetters = 0;
+
+static bool ignoreInput = false; // skips input on the first frame (see dialogueSetup)
+
+static const float textSpeed = 0.03f; // seconds per letter; never changes, so no reset needed
+
+// Loads lines[lineIndex] into the typewriter: resets the reveal and re-wraps the text.
+// Used by dialogueSetup (for line 0) and dialogueUpdate (for every following line).
+static void dialogueLoadLine(void)
 {
-    InitWindow(800, 450, "Room 404");
+    letterCount = 0;
+    textTimer = 0.0f;
+    currentText[0] = '\0';
+    WrapText(lines[lineIndex].text, wrappedText, DIALOGUE_WRAP_WIDTH, DIALOGUE_FONT_SIZE);
+    totalLetters = (int)strlen(wrappedText);
+}
 
-    dialogueChunk activeChunk = CHUNK1; // change this to play a different chunk
-    const DialogueLine *lines = chunks[activeChunk].lines;
-    int lineCount = chunks[activeChunk].count;
-    int lineIndex = 0;
-    bool dialogueDone = false;
+// Call once each time main.c ENTERS a dialogue state. Pass the chunk to play.
+// Needs the window to already exist (MeasureText is used while wrapping).
+static void dialogueSetup(dialogueChunk chunk)
+{
+    lines = chunks[chunk].lines;
+    lineCount = chunks[chunk].count;
+    lineIndex = 0;
 
-    char wrappedText[500]; // current line, already wrapped
-    char currentText[500] = "\0";
-    float textTimer = 0.0f;
-    float textSpeed = 0.03f;
-    int letterCount = 0;
-    WrapText(lines[lineIndex].text, wrappedText, 660, 20);
-    int totalLetters = strlen(wrappedText);
+    // The click that ended the previous mini-game could still be "pressed" on this
+    // frame and would instantly skip line 0, so dialogueUpdate ignores input once.
+    ignoreInput = true;
 
-    SetTargetFPS(60);
+    dialogueLoadLine();
 
-    while (!WindowShouldClose())
+    // HOOKS (later): assets themselves are loaded ONCE in main.c (after InitWindow /
+    // InitAudioDevice) and unloaded before CloseWindow. Here you would only pick
+    // WHICH ones are active for this chunk, e.g. the starting background and music track.
+}
+
+// Call every frame while in a dialogue state.
+// Returns G_RUNNING while the chunk is playing, G_FINISHED once the player
+// clicks past the last line.
+static int dialogueUpdate(void)
+{
+    // Typewriter tick
+    if (letterCount < totalLetters)
     {
-        // Update text reveal
-        if (!dialogueDone && letterCount < totalLetters)
-        {
-            textTimer += GetFrameTime();
+        textTimer += GetFrameTime();
 
-            if (textTimer >= textSpeed)
-            {
-                letterCount++;
-                strncpy(currentText, wrappedText, letterCount);
-                currentText[letterCount] = '\0';
-                textTimer = 0.0f;
-            }
+        if (textTimer >= textSpeed)
+        {
+            letterCount++;
+            strncpy(currentText, wrappedText, letterCount);
+            currentText[letterCount] = '\0';
+            textTimer = 0.0f;
         }
+    }
 
-        // Click: finish the line first, then advance
-        if (!dialogueDone && (IsKeyPressed(KEY_SPACE) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)))
+    // First frame after setup: swallow the input (see dialogueSetup)
+    if (ignoreInput)
+    {
+        ignoreInput = false;
+        return G_RUNNING;
+    }
+
+    // Click / space: finish the line first, then advance
+    if (IsKeyPressed(KEY_SPACE) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+    {
+        if (letterCount < totalLetters)
         {
-            if (letterCount < totalLetters)
-            {
-                letterCount = totalLetters;
-                strcpy(currentText, wrappedText);
-            }
-            else
-            {
-                lineIndex++;
-                if (lineIndex >= lineCount)
-                {
-                    g1Update(&dialogueDone); // this is the "I'm finished" report main.c will watch for
-                }
-                else
-                {
-                    // reset the typewriter for the new line
-                    letterCount = 0;
-                    textTimer = 0.0f;
-                    currentText[0] = '\0';
-                    WrapText(lines[lineIndex].text, wrappedText, 660, 20);
-                    totalLetters = strlen(wrappedText);
-                }
-            }
-        }
-
-        // Draw
-        BeginDrawing();
-        ClearBackground(BLACK);
-
-        if (!dialogueDone)
-        {
-            // Dialogue box
-            DrawRectangle(50, 280, 700, 120, DARKGRAY);
-            DrawRectangleLines(50, 280, 700, 120, WHITE);
-
-            // Name box (only if someone is actually speaking)
-            if (lines[lineIndex].speaker != SPEAKER_NONE)
-            {
-                DrawRectangle(50, 245, 200, 35, GRAY);
-                DrawRectangleLines(50, 245, 200, 35, WHITE);
-                DrawText(GetSpeakerName(lines[lineIndex].speaker), 62, 252, 20, WHITE);
-            }
-
-            DrawText(currentText, 70, 292, 20, WHITE);
+            letterCount = totalLetters;
+            strcpy(currentText, wrappedText);
         }
         else
         {
-            DrawText("Dialogue finished!", 280, 210, 24, WHITE);
-        }
+            // Last line already fully shown: the chunk is over. lineIndex is
+            // deliberately NOT incremented past the end, so dialogueDraw (which may
+            // still run this frame) never reads outside the array.
+            if (lineIndex + 1 >= lineCount)
+                return G_FINISHED;
 
-        EndDrawing();
+            lineIndex++;
+            dialogueLoadLine();
+
+            // HOOKS (later): if the new line changes the background, portrait, music,
+            // or triggers an SFX, switch it here.
+        }
     }
 
-    CloseWindow();
-    return 0;
+    return G_RUNNING;
 }
+
+// Call every frame, between main.c's BeginDrawing/EndDrawing.
+// Only reads state and paints; never changes it.
+static void dialogueDraw(void)
+{
+    // HOOKS (later): draw the background image and character portraits here,
+    // BEFORE the dialogue box, so the box sits on top of them.
+
+    // Dialogue box
+    DrawRectangle(50, 280, 700, 120, DARKGRAY);
+    DrawRectangleLines(50, 280, 700, 120, WHITE);
+
+    // Name box (only if someone is actually speaking)
+    if (lines[lineIndex].speaker != SPEAKER_NONE)
+    {
+        DrawRectangle(50, 245, 200, 35, GRAY);
+        DrawRectangleLines(50, 245, 200, 35, WHITE);
+        DrawText(GetSpeakerName(lines[lineIndex].speaker), 62, 252, DIALOGUE_FONT_SIZE, WHITE);
+    }
+
+    DrawText(currentText, 70, 292, DIALOGUE_FONT_SIZE, WHITE);
+}
+
+#endif // DIALOGUE_H
