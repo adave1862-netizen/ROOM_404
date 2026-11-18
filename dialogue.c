@@ -1,35 +1,15 @@
-#ifndef DIALOGUE_H
-#define DIALOGUE_H
-
-// Dialogue "cartridge" for Room 404.
-// Include this from main.c ONLY (everything here is static, so a second
-// .c file including it would get its own private copy of the state).
-//
-// Usage from main.c:
-//   dialogueSetup(CHUNK1);                    // once, when entering a dialogue state
-//   while in that state:
-//       if (dialogueUpdate() == G_FINISHED)   // every frame
-//           -> move on to the next state (e.g. Game 1)
-//       dialogueDraw();                       // every frame, between Begin/EndDrawing
-
+#include "dialogue.h"
 #include "raylib.h"
 #include <string.h>
 #include "common.h"
 
+// Everything in this file is private (static) except the three public
+// functions declared in dialogue.h: dialogueSetup, dialogueUpdate, dialogueDraw.
+
 #define DIALOGUE_FONT_SIZE 20
 #define DIALOGUE_WRAP_WIDTH 660
-
-// One entry per playable dialogue block. The doc's "After Game 1" section
-// gets its own entry because a mini-game sits between it and the scene before.
-typedef enum
-{
-    CHUNK1,             // Scene 1 (hospital) + Scene 2 (first descent) -> GAME 1
-    CHUNK1_AFTER_GAME1, // photo restored -> GAME 2
-    CHUNK2,             // after Game 2: belongings + hidden frames -> GAME 3
-    CHUNK3,             // the argument memory -> truck flash
-    CHUNK4,             // the realization
-    CHUNK5              // resolution + ending card
-} dialogueChunk;
+#define BG_ARR 7
+#define CHAR_ARR 5
 
 typedef enum
 {
@@ -42,16 +22,57 @@ typedef enum
     SPEAKER_FATHER,
     SPEAKER_SISTER,
     SPEAKER_VOICE // the unknown whisper in Room 404
-} Speaker;
+} DialogueSpeaker;
+
+typedef enum
+{
+    NONE = -1,
+    HOSPITAL_ROOM = 0,
+    ALLEY,
+    SHOT1,
+    SHOT2,
+    SHOT3,
+    SHOT4,
+    SHOT5
+} bg_Texture;
+
+Texture2D dialogueBackground[BG_ARR]; // one per scene, loaded in dialogueSetup()
+dialogueBackground[HOSPITAL_ROOM] = LoadTexture("assets/bg/HOSPITAL_ROOM.png");
+dialogueBackground[ALLEY] = LoadTexture("assets/bg/ALLEY.png");
+dialogueBackground[SHOT1] = LoadTexture("assets/bg/SHOT 1.png");
+dialogueBackground[SHOT2] = LoadTexture("assets/bg/SHOT 2.png");
+dialogueBackground[SHOT3] = LoadTexture("assets/bg/SHOT 3.png");
+dialogueBackground[SHOT4] = LoadTexture("assets/bg/SHOT 4.png");
+dialogueBackground[SHOT5] = LoadTexture("assets/bg/SHOT 5.png");
+
+typedef enum
+{
+    NONE = -1, // narrator
+    CHAR_RENYE = 0,
+    CHAR_GENE,
+    CHAR_MOTHER,
+    CHAR_FATHER,
+    CHAR_SISTER
+} char_Texture;
+
+Texture2D dialogueCharacters[CHAR_ARR];
+dialogueCharacters[CHAR_RENYE] = LoadTexture("assets/characters/RENYE.png");
+dialogueCharacters[CHAR_GENE] = LoadTexture("assets/characters/DOC_GENE.png");
+dialogueCharacters[CHAR_MOTHER] = LoadTexture("assets/characters/MAMA_RENYE.png");
+dialogueCharacters[CHAR_FATHER] = LoadTexture("assets/characters/PAPA_S.png");
+dialogueCharacters[CHAR_SISTER] = LoadTexture("assets/characters/BUNSO_S.png");
 
 typedef struct
 {
-    Speaker speaker;
+    DialogueSpeaker speaker;
     const char *text;
+    bg_Texture bgIndex;
+    char_Texture charIndex;
+
 } DialogueLine;
 
-// Turns a Speaker enum into the text shown in the name box
-static const char *GetSpeakerName(Speaker s)
+// Turns a speaker enum into the text shown in the name box
+static const char *dialogueGetSpeakerName(DialogueSpeaker s)
 {
     switch (s)
     {
@@ -78,86 +99,86 @@ static const char *GetSpeakerName(Speaker s)
 
 // Script text. Raylib's default font only has plain ASCII, so em dashes are "--"
 // and ellipses are "...".
-static const DialogueLine chunk1[] = {
-    {SPEAKER_NONE, "A faint heart monitor. Distant, muffled voices."},
-    {SPEAKER_RENYE, "Urgh... w-where... am I?"},
-    {SPEAKER_RENYE, "...Wait. Who am I?"},
-    {SPEAKER_NONE, "He slowly opens his eyes. The fluorescent lights above him blur together."},
-    {SPEAKER_RENYE, "A hospital...? Why am I in a hospital?"},
-    {SPEAKER_NONE, "Sudden ringing in his ears."},
-    {SPEAKER_RENYE, "Ah! My head...!"},
-    {SPEAKER_NONE, "Renye clutches his head as fragments of unfamiliar sounds echo in his mind. A distant horn. Screeching tires. A blinding flash of white."},
-    {SPEAKER_RENYE, "Stop...! What was that...?"},
-    {SPEAKER_NONE, "The sounds abruptly disappear."},
-    {SPEAKER_RENYE, "..."},
-    {SPEAKER_RENYE, "Mom...?"},
-    {SPEAKER_RENYE, "Why was that the first thing that came to mind?"},
-    {SPEAKER_RENYE, "I... I have a mom, don't I?"},
-    {SPEAKER_NONE, "A door opens. Footsteps approach his bedside."},
-    {SPEAKER_GENE, "Ah, you're finally awake. Please, take it easy. Don't try to move around just yet."},
-    {SPEAKER_GENE, "My name is Doctor Gene. You've been through a rather serious incident, and I'm sure you have plenty of questions."},
-    {SPEAKER_RENYE, "An incident? What happened to me? Who am I?!"},
-    {SPEAKER_GENE, "Your name is Renye Gray. You're eighteen years old, and you've been experiencing amnesia following the incident."},
-    {SPEAKER_GENE, "I understand that this is frightening. Right now, your memories may be confused, incomplete, or difficult to access. We need to give you time to recover."},
-    {SPEAKER_RENYE, "Renye... Gray..."},
-    {SPEAKER_RENYE, "...That doesn't sound familiar at all."},
-    {SPEAKER_GENE, "Please don't force yourself to remember everything at once. Rest for now. Your father and sister will be visiting you later."},
-    {SPEAKER_RENYE, "My... father? My sister?"},
-    {SPEAKER_RENYE, "...I have a family?"},
-    {SPEAKER_GENE, "Yes, Renye. And they are worried about you."},
-    {SPEAKER_NONE, "Doctor Gene gives him a reassuring nod before leaving the room."},
-    {SPEAKER_RENYE, "A family..."},
-    {SPEAKER_RENYE, "Then why can't I remember any of them?"},
-    {SPEAKER_RENYE, "...Mom. Why is it only you that comes to mind?"},
-    {SPEAKER_NONE, "Fade to black."},
-    {SPEAKER_NONE, "Heart monitor fading into a low, distorted ringing."},
-    {SPEAKER_RENYE, "I should probably get some sleep..."},
-    {SPEAKER_RENYE, "Everything feels so heavy..."},
-    {SPEAKER_NONE, "His eyes slowly close."},
-    {SPEAKER_NONE, "A distant truck horn. Tires screeching against the road."},
-    {SPEAKER_RENYE, "Huh...?"},
-    {SPEAKER_NONE, "A blinding flash fills the screen."},
-    {SPEAKER_RENYE, "WHAT--?!"},
-    {SPEAKER_NONE, "Silence."},
-    {SPEAKER_RENYE, "..."},
-    {SPEAKER_RENYE, "That... wasn't a normal dream."},
-    {SPEAKER_NONE, "Renye opens his eyes. The hospital bed is gone. He is now standing in a dimly lit room, surrounded by unfamiliar furniture and walls that seem to stretch into darkness."},
-    {SPEAKER_RENYE, "Wait... where am I?!"},
-    {SPEAKER_RENYE, "This isn't my hospital room!"},
-    {SPEAKER_RENYE, "Hello?! Is anybody there?!"},
-    {SPEAKER_NONE, "His voice echoes unnaturally through the empty room."},
-    {SPEAKER_RENYE, "Okay... okay. Calm down, Renye. Panicking isn't going to help."},
-    {SPEAKER_RENYE, "...Although, I don't even know if that name belongs to me."},
-    {SPEAKER_NONE, "A faint, distorted whisper from somewhere in the room."},
-    {SPEAKER_VOICE, "...Renye..."},
-    {SPEAKER_RENYE, "Who's there?!"},
-    {SPEAKER_NONE, "Silence. He notices a torn photograph lying on a nearby table."},
-    {SPEAKER_RENYE, "Hm? What's this?"},
-    {SPEAKER_RENYE, "A photograph...?"},
-    {SPEAKER_NONE, "He picks it up. The image shows a younger Renye standing beside a woman, both smiling at the camera. A computer is visible in the background."},
-    {SPEAKER_RENYE, "...Is that me?"},
-    {SPEAKER_RENYE, "And this woman... is she my mom?"},
-    {SPEAKER_NONE, "He stares at the photograph for a moment."},
-    {SPEAKER_RENYE, "Why does this feel so familiar...?"},
-    {SPEAKER_NONE, "A sudden burst of static. A woman's angry voice cuts through the silence."},
-    {SPEAKER_MOTHER_VOICE, "I WISH YOU WERE A DIFFERENT SON!"},
+static const DialogueLine dialogueScript1[] = {
+    {SPEAKER_NONE, "A faint heart monitor. Distant, muffled voices.", HOSPITAL_ROOM, NONE},
+    {SPEAKER_RENYE, "Urgh... w-where... am I?", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_RENYE, "...Wait. Who am I?", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_NONE, "He slowly opens his eyes. The fluorescent lights above him blur together.", HOSPITAL_ROOM, NONE},
+    {SPEAKER_RENYE, "A hospital...? Why am I in a hospital?", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_NONE, "Sudden ringing in his ears.", HOSPITAL_ROOM, NONE},
+    {SPEAKER_RENYE, "Ah! My head...!", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_NONE, "Renye clutches his head as fragments of unfamiliar sounds echo in his mind. A distant horn. Screeching tires. A blinding flash of white.", HOSPITAL_ROOM, NONE},
+    {SPEAKER_RENYE, "Stop...! What was that...?", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_NONE, "The sounds abruptly disappear.", HOSPITAL_ROOM, NONE},
+    {SPEAKER_RENYE, "...", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_RENYE, "Mom...?", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_RENYE, "Why was that the first thing that came to mind?", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_RENYE, "I... I have a mom, don't I?", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_NONE, "A door opens. Footsteps approach his bedside.", HOSPITAL_ROOM, NONE},
+    {SPEAKER_GENE, "Ah, you're finally awake. Please, take it easy. Don't try to move around just yet.", HOSPITAL_ROOM, CHAR_GENE},
+    {SPEAKER_GENE, "My name is Doctor Gene. You've been through a rather serious incident, and I'm sure you have plenty of questions.", HOSPITAL_ROOM, CHAR_GENE},
+    {SPEAKER_RENYE, "An incident? What happened to me? Who am I?!", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_GENE, "Your name is Renye Gray. You're eighteen years old, and you've been experiencing amnesia following the incident.", HOSPITAL_ROOM, CHAR_GENE},
+    {SPEAKER_GENE, "I understand that this is frightening. Right now, your memories may be confused, incomplete, or difficult to access. We need to give you time to recover.", HOSPITAL_ROOM, CHAR_GENE},
+    {SPEAKER_RENYE, "Renye... Gray...", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_RENYE, "...That doesn't sound familiar at all.", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_GENE, "Please don't force yourself to remember everything at once. Rest for now. Your father and sister will be visiting you later.", HOSPITAL_ROOM, CHAR_GENE},
+    {SPEAKER_RENYE, "My... father? My sister?", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_RENYE, "...I have a family?", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_GENE, "Yes, Renye. And they are worried about you.", HOSPITAL_ROOM, CHAR_GENE},
+    {SPEAKER_NONE, "Doctor Gene gives him a reassuring nod before leaving the room.", HOSPITAL_ROOM, NONE},
+    {SPEAKER_RENYE, "A family...", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_RENYE, "Then why can't I remember any of them?", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_RENYE, "...Mom. Why is it only you that comes to mind?", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_NONE, "Fade to black.", HOSPITAL_ROOM, NONE},
+    {SPEAKER_NONE, "Heart monitor fading into a low, distorted ringing.", HOSPITAL_ROOM, NONE},
+    {SPEAKER_RENYE, "I should probably get some sleep...", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_RENYE, "Everything feels so heavy...", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_NONE, "His eyes slowly close.", HOSPITAL_ROOM, NONE},
+    {SPEAKER_NONE, "A distant truck horn. Tires screeching against the road.", HOSPITAL_ROOM, NONE},
+    {SPEAKER_RENYE, "Huh...?", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_NONE, "A blinding flash fills the screen.", HOSPITAL_ROOM, NONE},
+    {SPEAKER_RENYE, "WHAT--?!", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_NONE, "Silence.", HOSPITAL_ROOM, NONE},
+    {SPEAKER_RENYE, "...", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_RENYE, "That... wasn't a normal dream.", HOSPITAL_ROOM, CHAR_RENYE},
+    {SPEAKER_NONE, "Renye opens his eyes. The hospital bed is gone. He is now standing in a dimly lit room, surrounded by unfamiliar furniture and walls that seem to stretch into darkness.", SHOT1, NONE},
+    {SPEAKER_RENYE, "Wait... where am I?!", SHOT1, CHAR_RENYE},
+    {SPEAKER_RENYE, "This isn't my hospital room!", SHOT1, CHAR_RENYE},
+    {SPEAKER_RENYE, "Hello?! Is anybody there?!", SHOT1, CHAR_RENYE},
+    {SPEAKER_NONE, "His voice echoes unnaturally through the empty room.", SHOT1, NONE},
+    {SPEAKER_RENYE, "Okay... okay. Calm down, Renye. Panicking isn't going to help.", SHOT1, CHAR_RENYE},
+    {SPEAKER_RENYE, "...Although, I don't even know if that name belongs to me.", SHOT1, CHAR_RENYE},
+    {SPEAKER_NONE, "A faint, distorted whisper from somewhere in the room.", SHOT1, NONE},
+    {SPEAKER_VOICE, "...Renye...", SHOT1, NONE},
+    {SPEAKER_RENYE, "Who's there?!", SHOT1, CHAR_RENYE},
+    {SPEAKER_NONE, "Silence. He notices a torn photograph lying on a nearby table.", SHOT1, NONE},
+    {SPEAKER_RENYE, "Hm? What's this?", SHOT1, CHAR_RENYE},
+    {SPEAKER_RENYE, "A photograph...?", SHOT1, CHAR_RENYE},
+    {SPEAKER_NONE, "He picks it up. The image shows a younger Renye standing beside a woman, both smiling at the camera. A computer is visible in the background.", SHOT1, NONE},
+    {SPEAKER_RENYE, "...Is that me?", SHOT1, CHAR_RENYE},
+    {SPEAKER_RENYE, "And this woman... is she my mom?", SHOT1, CHAR_RENYE},
+    {SPEAKER_NONE, "He stares at the photograph for a moment.", SHOT1, NONE},
+    {SPEAKER_RENYE, "Why does this feel so familiar...?", SHOT1, CHAR_RENYE},
+    {SPEAKER_NONE, "A sudden burst of static. A woman's angry voice cuts through the silence.", SHOT1, NONE},
+    {SPEAKER_MOTHER_VOICE, "I WISH YOU WERE A DIFFERENT SON!", SHOT1, NONE},
     {SPEAKER_RENYE, "AH--!"},
-    {SPEAKER_NONE, "He drops the photograph."},
-    {SPEAKER_RENYE, "W-what was that?!"},
-    {SPEAKER_RENYE, "...That voice..."},
-    {SPEAKER_RENYE, "No. No way. A mother wouldn't say something like that to her own son..."},
-    {SPEAKER_NONE, "He slowly picks the photograph back up."},
-    {SPEAKER_RENYE, "Unless... something happened between us?"},
-    {SPEAKER_RENYE, "Why does hearing those words hurt so much?"},
-    {SPEAKER_NONE, "He looks toward a locked door at the end of the room."},
-    {SPEAKER_RENYE, "Whatever this place is, that photograph must mean something."},
-    {SPEAKER_RENYE, "And if I want answers, I guess I'll have to start here."},
-    {SPEAKER_NONE, "The door clicks open."},
-    {SPEAKER_RENYE, "...Right. One step at a time."},
+    {SPEAKER_NONE, "He drops the photograph.", SHOT1, NONE},
+    {SPEAKER_RENYE, "W-what was that?!", SHOT1, CHAR_RENYE},
+    {SPEAKER_RENYE, "...That voice...", SHOT1, CHAR_RENYE},
+    {SPEAKER_RENYE, "No. No way. A mother wouldn't say something like that to her own son...", SHOT1, CHAR_RENYE},
+    {SPEAKER_NONE, "He slowly picks the photograph back up.", SHOT1, NONE},
+    {SPEAKER_RENYE, "Unless... something happened between us?", SHOT1, CHAR_RENYE},
+    {SPEAKER_RENYE, "Why does hearing those words hurt so much?", SHOT1, CHAR_RENYE},
+    {SPEAKER_NONE, "He looks toward a locked door at the end of the room.", SHOT1, NONE},
+    {SPEAKER_RENYE, "Whatever this place is, that photograph must mean something.", SHOT1, CHAR_RENYE},
+    {SPEAKER_RENYE, "And if I want answers, I guess I'll have to start here.", SHOT1, CHAR_RENYE},
+    {SPEAKER_NONE, "The door clicks open.", SHOT1, NONE},
+    {SPEAKER_RENYE, "...Right. One step at a time.", SHOT1, CHAR_RENYE},
     // end of chunk -> main.c launches: Transition to GAME 1 -- BROKEN MEMORY.
 };
 
-static const DialogueLine chunk1_after_game1[] = {
+static const DialogueLine dialogueScript1AfterGame1[] = {
     {SPEAKER_NONE, "The photograph has been restored. The image becomes clearer, revealing Renye proudly holding a small computer project beside his mother."},
     {SPEAKER_RENYE, "So... that's really me."},
     {SPEAKER_RENYE, "And I'm holding some kind of computer project?"},
@@ -177,7 +198,7 @@ static const DialogueLine chunk1_after_game1[] = {
     // end of chunk -> main.c launches: Transition to GAME 2 -- FRAGMENTS OF A FORGOTTEN LIFE.
 };
 
-static const DialogueLine chunk2[] = {
+static const DialogueLine dialogueScript2[] = {
     {SPEAKER_NONE, "The painting shifts, revealing a hidden section of the room containing several personal belongings."},
     {SPEAKER_RENYE, "Whoa... there's a whole bunch of stuff back here."},
     {SPEAKER_NONE, "He approaches a familiar-looking bag."},
@@ -232,7 +253,7 @@ static const DialogueLine chunk2[] = {
     // end of chunk -> main.c launches: Transition to GAME 3 -- THE LAST CONVERSATION.
 };
 
-static const DialogueLine chunk3[] = {
+static const DialogueLine dialogueScript3[] = {
     {SPEAKER_NONE, "The four pictures become fragments of a memory. The surroundings slowly transform into a familiar family home."},
     {SPEAKER_NONE, "A clock ticking. Distant household sounds."},
     {SPEAKER_RENYE, "What's happening...?"},
@@ -306,7 +327,7 @@ static const DialogueLine chunk3[] = {
     {SPEAKER_NONE, "Silence."},
 };
 
-static const DialogueLine chunk4[] = {
+static const DialogueLine dialogueScript4[] = {
     {SPEAKER_NONE, "Renye stands in darkness. The reconstructed memory is frozen at the moment he steps into the road."},
     {SPEAKER_RENYE, "...No."},
     {SPEAKER_RENYE, "No, no, no..."},
@@ -402,7 +423,7 @@ static const DialogueLine chunk4[] = {
     {SPEAKER_NONE, "Fade to white."},
 };
 
-static const DialogueLine chunk5[] = {
+static const DialogueLine dialogueScript5[] = {
     {SPEAKER_NONE, "A steady heart monitor. Morning birds outside the window."},
     {SPEAKER_NONE, "Renye slowly opens his eyes. He is back in the hospital bed."},
     {SPEAKER_RENYE, "...Where..."},
@@ -476,29 +497,29 @@ static const DialogueLine chunk5[] = {
     {SPEAKER_NONE, "Some memories are lost. Others are buried for a reason. But healing begins when we finally find the courage to remember."},
 };
 
-// Lets dialogueSetup pick an array by its dialogueChunk value.
-// IMPORTANT: the order here must match the order of the dialogueChunk enum.
+// Lets dialogueSetup pick a script by its dialogueChunk value.
+// IMPORTANT: the order here must match the order of the dialogueChunk enum in dialogue.h.
 typedef struct
 {
     const DialogueLine *lines;
     int count;
-} ChunkData;
+} DialogueChunkData;
 
-#define ARRAY_COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
+#define DIALOGUE_ARRAY_COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
-static const ChunkData chunks[] = {
-    {chunk1, ARRAY_COUNT(chunk1)},
-    {chunk1_after_game1, ARRAY_COUNT(chunk1_after_game1)},
-    {chunk2, ARRAY_COUNT(chunk2)},
-    {chunk3, ARRAY_COUNT(chunk3)},
-    {chunk4, ARRAY_COUNT(chunk4)},
-    {chunk5, ARRAY_COUNT(chunk5)},
+static const DialogueChunkData dialogueChunks[] = {
+    {dialogueScript1, DIALOGUE_ARRAY_COUNT(dialogueScript1)},
+    {dialogueScript1AfterGame1, DIALOGUE_ARRAY_COUNT(dialogueScript1AfterGame1)},
+    {dialogueScript2, DIALOGUE_ARRAY_COUNT(dialogueScript2)},
+    {dialogueScript3, DIALOGUE_ARRAY_COUNT(dialogueScript3)},
+    {dialogueScript4, DIALOGUE_ARRAY_COUNT(dialogueScript4)},
+    {dialogueScript5, DIALOGUE_ARRAY_COUNT(dialogueScript5)},
 };
 
 // Copies src into dst and swaps spaces for '\n' so each line fits maxWidth pixels.
 // Wrapping the WHOLE line up front (instead of the partly-typed text) stops words
 // from jumping to the next row mid-typewriter.
-static void WrapText(const char *src, char *dst, int maxWidth, int fontSize)
+static void dialogueWrapText(const char *src, char *dst, int maxWidth, int fontSize)
 {
     strcpy(dst, src);
     int lineStart = 0;
@@ -527,42 +548,42 @@ static void WrapText(const char *src, char *dst, int maxWidth, int fontSize)
 // State (file-level so setup / update / draw can all see it).
 // Everything in this block is reset by dialogueSetup().
 // ---------------------------------------------------------------------------
-static const DialogueLine *lines = NULL; // script of the chunk currently playing
-static int lineCount = 0;
-static int lineIndex = 0;
+static const DialogueLine *dialogueLines = NULL; // script of the chunk currently playing
+static int dialogueLineCount = 0;
+static int dialogueLineIndex = 0;
 
-static char wrappedText[500]; // current line, already wrapped
-static char currentText[500]; // the part of it revealed so far
-static float textTimer = 0.0f;
-static int letterCount = 0;
-static int totalLetters = 0;
+static char dialogueWrappedText[500]; // current line, already wrapped
+static char dialogueCurrentText[500]; // the part of it revealed so far
+static float dialogueTextTimer = 0.0f;
+static int dialogueLetterCount = 0;
+static int dialogueTotalLetters = 0;
 
-static bool ignoreInput = false; // skips input on the first frame (see dialogueSetup)
+static bool dialogueIgnoreInput = false; // skips input on the first frame (see dialogueSetup)
 
-static const float textSpeed = 0.03f; // seconds per letter; never changes, so no reset needed
+static const float dialogueTextSpeed = 0.03f; // seconds per letter; never changes, so no reset needed
 
-// Loads lines[lineIndex] into the typewriter: resets the reveal and re-wraps the text.
+// Loads dialogueLines[dialogueLineIndex] into the typewriter: resets the reveal and re-wraps the text.
 // Used by dialogueSetup (for line 0) and dialogueUpdate (for every following line).
 static void dialogueLoadLine(void)
 {
-    letterCount = 0;
-    textTimer = 0.0f;
-    currentText[0] = '\0';
-    WrapText(lines[lineIndex].text, wrappedText, DIALOGUE_WRAP_WIDTH, DIALOGUE_FONT_SIZE);
-    totalLetters = (int)strlen(wrappedText);
+    dialogueLetterCount = 0;
+    dialogueTextTimer = 0.0f;
+    dialogueCurrentText[0] = '\0';
+    dialogueWrapText(dialogueLines[dialogueLineIndex].text, dialogueWrappedText, DIALOGUE_WRAP_WIDTH, DIALOGUE_FONT_SIZE);
+    dialogueTotalLetters = (int)strlen(dialogueWrappedText);
 }
 
-// Call once each time main.c ENTERS a dialogue state. Pass the chunk to play.
+// PUBLIC: call once each time main.c ENTERS a dialogue state. Pass the chunk to play.
 // Needs the window to already exist (MeasureText is used while wrapping).
-static void dialogueSetup(dialogueChunk chunk)
+void dialogueSetup(dialogueChunk chunk)
 {
-    lines = chunks[chunk].lines;
-    lineCount = chunks[chunk].count;
-    lineIndex = 0;
+    dialogueLines = dialogueChunks[chunk].lines;
+    dialogueLineCount = dialogueChunks[chunk].count;
+    dialogueLineIndex = 0;
 
     // The click that ended the previous mini-game could still be "pressed" on this
     // frame and would instantly skip line 0, so dialogueUpdate ignores input once.
-    ignoreInput = true;
+    dialogueIgnoreInput = true;
 
     dialogueLoadLine();
 
@@ -571,49 +592,49 @@ static void dialogueSetup(dialogueChunk chunk)
     // WHICH ones are active for this chunk, e.g. the starting background and music track.
 }
 
-// Call every frame while in a dialogue state.
+// PUBLIC: call every frame while in a dialogue state.
 // Returns G_RUNNING while the chunk is playing, G_FINISHED once the player
 // clicks past the last line.
-static int dialogueUpdate(void)
+int dialogueUpdate(void)
 {
     // Typewriter tick
-    if (letterCount < totalLetters)
+    if (dialogueLetterCount < dialogueTotalLetters)
     {
-        textTimer += GetFrameTime();
+        dialogueTextTimer += GetFrameTime();
 
-        if (textTimer >= textSpeed)
+        if (dialogueTextTimer >= dialogueTextSpeed)
         {
-            letterCount++;
-            strncpy(currentText, wrappedText, letterCount);
-            currentText[letterCount] = '\0';
-            textTimer = 0.0f;
+            dialogueLetterCount++;
+            strncpy(dialogueCurrentText, dialogueWrappedText, dialogueLetterCount);
+            dialogueCurrentText[dialogueLetterCount] = '\0';
+            dialogueTextTimer = 0.0f;
         }
     }
 
     // First frame after setup: swallow the input (see dialogueSetup)
-    if (ignoreInput)
+    if (dialogueIgnoreInput)
     {
-        ignoreInput = false;
+        dialogueIgnoreInput = false;
         return G_RUNNING;
     }
 
     // Click / space: finish the line first, then advance
     if (IsKeyPressed(KEY_SPACE) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
     {
-        if (letterCount < totalLetters)
+        if (dialogueLetterCount < dialogueTotalLetters)
         {
-            letterCount = totalLetters;
-            strcpy(currentText, wrappedText);
+            dialogueLetterCount = dialogueTotalLetters;
+            strcpy(dialogueCurrentText, dialogueWrappedText);
         }
         else
         {
-            // Last line already fully shown: the chunk is over. lineIndex is
+            // Last line already fully shown: the chunk is over. dialogueLineIndex is
             // deliberately NOT incremented past the end, so dialogueDraw (which may
             // still run this frame) never reads outside the array.
-            if (lineIndex + 1 >= lineCount)
+            if (dialogueLineIndex + 1 >= dialogueLineCount)
                 return G_FINISHED;
 
-            lineIndex++;
+            dialogueLineIndex++;
             dialogueLoadLine();
 
             // HOOKS (later): if the new line changes the background, portrait, music,
@@ -624,26 +645,37 @@ static int dialogueUpdate(void)
     return G_RUNNING;
 }
 
-// Call every frame, between main.c's BeginDrawing/EndDrawing.
+// PUBLIC: call every frame, between main.c's BeginDrawing/EndDrawing.
 // Only reads state and paints; never changes it.
-static void dialogueDraw(void)
+void dialogueDraw(void)
 {
     // HOOKS (later): draw the background image and character portraits here,
     // BEFORE the dialogue box, so the box sits on top of them.
 
     // Dialogue box
-    DrawRectangle(50, 280, 700, 120, DARKGRAY);
-    DrawRectangleLines(50, 280, 700, 120, WHITE);
+    DrawRectangle(50, 520, 700, 120, DARKGRAY);
+    DrawRectangleLines(50, 520, 700, 120, WHITE);
 
-    // Name box (only if someone is actually speaking)
-    if (lines[lineIndex].speaker != SPEAKER_NONE)
+    // Name box (only if someone is actually speaking), attached to the top of the box
+    if (dialogueLines[dialogueLineIndex].speaker != SPEAKER_NONE)
     {
-        DrawRectangle(50, 245, 200, 35, GRAY);
-        DrawRectangleLines(50, 245, 200, 35, WHITE);
-        DrawText(GetSpeakerName(lines[lineIndex].speaker), 62, 252, DIALOGUE_FONT_SIZE, WHITE);
+        DrawRectangle(50, 485, 200, 35, GRAY);
+        DrawRectangleLines(50, 485, 200, 35, WHITE);
+        DrawText(dialogueGetSpeakerName(dialogueLines[dialogueLineIndex].speaker), 62, 492, DIALOGUE_FONT_SIZE, WHITE);
     }
 
-    DrawText(currentText, 70, 292, DIALOGUE_FONT_SIZE, WHITE);
+    DrawText(dialogueCurrentText, 70, 532, DIALOGUE_FONT_SIZE, WHITE);
 }
 
-#endif // DIALOGUE_H
+void dialogueUnload(void)
+{
+    for (int i = 0; i < BG_ARR; i++)
+    {
+        UnloadTexture(dialogueBackgrounds[i]);
+    }
+
+    for (int i = 0; i < CHAR_ARR; i++)
+    {
+        UnloadTexture(dialogueCharacters[i]);
+    }
+}

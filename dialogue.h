@@ -26,5 +26,6 @@ typedef enum
 void dialogueSetup(dialogueChunk chunk);
 int dialogueUpdate(void);
 void dialogueDraw(void);
+void dialogueUnload(void);
 
 #endif // DIALOGUE_H

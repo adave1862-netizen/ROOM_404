@@ -7,13 +7,10 @@
             "command": "gcc",
             "args": [
                 "${workspaceFolder}/game1.c",
-                "${workspaceFolder}/game.h",
                 "${workspaceFolder}/game2.c",
-                "${workspaceFolder}/game3.c",
                 "${workspaceFolder}/dialogue.c",
                 "${workspaceFolder}/menu.c",
                 "${workspaceFolder}/main.c",
-                "${workspaceFolder}/common.h",
                 "-o",
                 "${workspaceFolder}/room404.exe",
                 "-I",
