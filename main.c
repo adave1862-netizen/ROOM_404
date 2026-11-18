@@ -1,5 +1,9 @@
 #include "raylib.h"
 #include "common.h"
+#include "game1.h"
+#include "game2.h"
+#include "dialogue.h"
+#include "menu.h"
 
 // ---------------------------------------------------------------
 // THE CHANNEL LIST (enum). Only main owns this.
@@ -33,7 +37,7 @@ static void ChangeState(GameState next)
     case STATE_MENU: /* TODO: menu setup (your existing menu code) */
         break;
     case STATE_DIALOGUE_1:
-        dlgSetup(1);
+        dialogueSetup(1);
         break;
     case STATE_GAME1:
         g1Setup();

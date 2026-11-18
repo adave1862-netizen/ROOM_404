@@ -1,34 +1,50 @@
+#include "game2.h"
 #include <stdio.h>
 #include <stdbool.h>
 #include "raylib.h"
 #include "common.h"
 
+// GAME SETTINGS
 #define SCREEN_W 800
 #define SCREEN_H 720
 #define MAX_LIVES 10
-#define MAX_HINTS 2
+#define MAX_HINTS 3
+#define HITBOX_COUNT 5
+#define HINT_DURATION 2.0f
+
+// What is happening INSIDE game 2 (private to this file).
+// This is separate from G_RUNNING / G_FINISHED, which only tells main.c
+// whether it's time to leave.
+typedef enum
+{
+    GAME2_PLAYING,
+    GAME2_WON,
+    GAME2_LOST
+} Game2State;
 
 typedef struct
 {
     int lives;
-    int wrongClicks;
     int hintsLeft;
-    int state;
-    bool gameOver;
-    bool clicked;
 
-    Rectangle hitbox[5];
-    bool active[5];
-    int hitBoxIndex;
+    Rectangle hitbox[HITBOX_COUNT];
+    bool active[HITBOX_COUNT];
     int found_count;
-    int hitbox_count;
 
     float hintTimer;
+    const char *hintText; // which hint is currently on screen
     float messageTimer;
     char message[64];
 } Game;
 
 static Game game;
+static Game2State gameState = GAME2_PLAYING;
+
+// One text per hint. Edit these later.
+static const char *hintTexts[MAX_HINTS] = {
+    "HINT 1: EDIT ME LATER",
+    "HINT 2: EDIT ME LATER",
+    "HINT 3: EDIT ME LATER"};
 
 static void SetMessage(const char *text, float seconds)
 {
@@ -36,145 +52,167 @@ static void SetMessage(const char *text, float seconds)
     game.messageTimer = seconds;
 }
 
-void Setup(void)
+void game2Setup(void)
 {
+    gameState = GAME2_PLAYING;
+
     game.hitbox[0] = (Rectangle){87, 143, 50, 50};
     game.hitbox[1] = (Rectangle){563, 98, 50, 50};
     game.hitbox[2] = (Rectangle){342, 261, 50, 50};
     game.hitbox[3] = (Rectangle){688, 372, 50, 50};
     game.hitbox[4] = (Rectangle){175, 447, 50, 50};
 
-    game.hitbox_count = 0;
-
-    for (int i = 0; i < 5; i++)
+    for (int i = 0; i < HITBOX_COUNT; i++)
     {
         game.active[i] = false;
     }
 
-    game.clicked = false;
     game.lives = MAX_LIVES;
-    game.wrongClicks = 0;
     game.hintsLeft = MAX_HINTS;
     game.found_count = 0;
-    game.state = G_RUNNING;
-    game.gameOver = false;
     game.hintTimer = 0.0f;
+    game.hintText = NULL;
+
     SetMessage("Find the hidden key! Press H for a hint.", 4.0f);
 }
 
-void Update(void)
+// Everything that happens while the player is actually playing.
+static void UpdatePlaying(void)
 {
-    if (game.state == G_FINISHED)
+    float dt = GetFrameTime();
+
+    if (game.messageTimer > 0)
+        game.messageTimer -= dt;
+    if (game.hintTimer > 0)
+        game.hintTimer -= dt;
+
+    // Hint: only if one is left and the previous one isn't still showing.
+    if (IsKeyPressed(KEY_H) && game.hintsLeft > 0 && game.hintTimer <= 0)
     {
-        if (IsKeyPressed(KEY_R))
-            Setup();
-        return;
+        game.hintText = hintTexts[MAX_HINTS - game.hintsLeft];
+        game.hintsLeft--;
+        game.hintTimer = HINT_DURATION;
     }
 
-    if (game.state == G_RUNNING)
+    if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+        return;
+
+    Vector2 mouse = GetMousePosition();
+    bool hitSomething = false;
+
+    for (int i = 0; i < HITBOX_COUNT; i++)
     {
-        float dt = GetFrameTime();
-
-        if (game.messageTimer > 0)
-            game.messageTimer -= dt;
-        if (game.hintTimer > 0)
-            game.hintTimer -= dt;
-
-        if (IsKeyPressed(KEY_H) && game.hintsLeft > 0)
+        if (CheckCollisionPointRec(mouse, game.hitbox[i]))
         {
-            game.hintsLeft--;
-            game.hintTimer = 2.0f;
+            hitSomething = true;
+
+            if (!game.active[i])
+            {
+                game.active[i] = true;
+                game.found_count++;
+            }
+            break;
         }
+    }
 
-        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+    if (hitSomething)
+    {
+        if (game.found_count >= HITBOX_COUNT)
+            gameState = GAME2_WON;
+    }
+    else
+    {
+        game.lives--;
+
+        if (game.lives <= 0)
         {
-            game.clicked = false;
-            Vector2 mouse = GetMousePosition();
-
-            for (game.hitBoxIndex = 0; game.hitBoxIndex < 5; game.hitBoxIndex++)
-            {
-                if (CheckCollisionPointRec(mouse, game.hitbox[game.hitBoxIndex]))
-                {
-                    game.clicked = true;
-
-                    if (!game.active[game.hitBoxIndex])
-                    {
-                        game.found_count++;
-                        game.active[game.hitBoxIndex] = true;
-                    }
-                }
-            }
-
-            if (!game.clicked)
-            {
-                game.wrongClicks++;
-                game.lives--;
-
-                if (game.lives <= 0)
-                {
-                    game.lives = 0;
-                    game.gameOver = true;
-                    SetMessage("Out of lives! Press R to try again.", 9999.0f);
-                    game.state = G_FINISHED;
-                }
-                else
-                {
-                    SetMessage("Nothing here... keep looking!", 1.5f);
-                }
-            }
-
-            if (game.found_count >= 5)
-            {
-                game.state = G_FINISHED;
-                SetMessage("You found them all! Press R to play again.", 9999.0f);
-            }
+            game.lives = 0;
+            gameState = GAME2_LOST;
+        }
+        else
+        {
+            SetMessage("Nothing here... keep looking!", 1.5f);
         }
     }
 }
 
-void Draw(void)
+// Returns G_FINISHED only when the player has won AND clicked to continue.
+int game2Update(void)
+{
+    switch (gameState)
+    {
+    case GAME2_PLAYING:
+        UpdatePlaying();
+        break;
+
+    case GAME2_WON:
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsKeyPressed(KEY_SPACE))
+            return G_FINISHED;
+        break;
+
+    case GAME2_LOST:
+        if (IsKeyPressed(KEY_R))
+            game2Setup();
+        break;
+    }
+
+    return G_RUNNING;
+}
+
+void game2Draw(void)
 {
     ClearBackground(BLUE);
 
-    DrawRectangleRec(game.hitbox[0], GRAY);
-    DrawRectangleRec(game.hitbox[1], GRAY);
-    DrawRectangleRec(game.hitbox[2], GRAY);
-    DrawRectangleRec(game.hitbox[3], GRAY);
-    DrawRectangleRec(game.hitbox[4], GRAY);
-
-    for (int i = 0; i < 5; i++)
+    // Hitboxes (gray until found). Placeholder look until the artwork exists.
+    for (int i = 0; i < HITBOX_COUNT; i++)
     {
-        if (game.active[i])
-            DrawRectangleRec(game.hitbox[i], WHITE);
+        DrawRectangleRec(game.hitbox[i], game.active[i] ? WHITE : GRAY);
     }
 
-    char buf[64];
-    snprintf(buf, sizeof(buf), "Misses: %d   Hints left: %d", game.wrongClicks, game.hintsLeft);
-    DrawText(buf, 20, 55, 20, RAYWHITE);
+    // HUD
+    DrawText(
+        TextFormat("LIVES: %d / %d   HINTS LEFT: %d", game.lives, MAX_LIVES, game.hintsLeft),
+        20, 55, 20, RAYWHITE);
 
-    if (game.messageTimer > 0)
+    // Short message at the bottom (only while playing)
+    if (gameState == GAME2_PLAYING && game.messageTimer > 0)
     {
         int w = MeasureText(game.message, 24);
         DrawText(game.message, (SCREEN_W - w) / 2, 540, 24, YELLOW);
     }
-}
 
-int main(void)
-{
-    InitWindow(SCREEN_W, SCREEN_H, "FIND THE HIDDEN BOXES");
-    SetTargetFPS(60);
-
-    Setup();
-
-    while (!WindowShouldClose())
+    // Hint text in the middle of the screen
+    if (gameState == GAME2_PLAYING && game.hintTimer > 0 && game.hintText != NULL)
     {
-        Update();
+        int w = MeasureText(game.hintText, 28);
+        int x = (SCREEN_W - w) / 2;
+        int y = SCREEN_H / 2 - 14;
 
-        BeginDrawing();
-        Draw();
-        EndDrawing();
+        DrawRectangle(x - 20, y - 12, w + 40, 52, (Color){0, 0, 0, 170});
+        DrawText(game.hintText, x, y, 28, ORANGE);
     }
 
-    CloseWindow();
-    return 0;
+    // Win screen
+    if (gameState == GAME2_WON)
+    {
+        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, (Color){0, 0, 0, 200});
+
+        const char *title = "YOU FOUND THEM ALL!";
+        const char *sub = "Click to continue";
+
+        DrawText(title, (SCREEN_W - MeasureText(title, 40)) / 2, 300, 40, YELLOW);
+        DrawText(sub, (SCREEN_W - MeasureText(sub, 22)) / 2, 360, 22, RAYWHITE);
+    }
+
+    // Game over screen
+    if (gameState == GAME2_LOST)
+    {
+        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, (Color){0, 0, 0, 220});
+
+        const char *title = "OUT OF LIVES!";
+        const char *sub = "Press [R] to try again";
+
+        DrawText(title, (SCREEN_W - MeasureText(title, 40)) / 2, 300, 40, RED);
+        DrawText(sub, (SCREEN_W - MeasureText(sub, 22)) / 2, 360, 22, RAYWHITE);
+    }
 }
