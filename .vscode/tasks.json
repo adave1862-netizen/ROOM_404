@@ -6,7 +6,11 @@
             "type": "shell",
             "command": "gcc",
             "args": [
-                "${workspaceFolder}/game3.c",
+                "${workspaceFolder}/game1.c",
+                "${workspaceFolder}/game2.c",
+                "${workspaceFolder}/dialogue.c",
+                "${workspaceFolder}/menu.c",
+                "${workspaceFolder}/main.c",
                 "-o",
                 "${workspaceFolder}/room404.exe",
                 "-I",
