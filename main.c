@@ -59,6 +59,7 @@ int main(void)
 {
     InitWindow(SCREEN_W, SCREEN_H, "Room 404 - Test Build");
     SetTargetFPS(60);
+    InitAudioDevice();
 
     // The window must exist BEFORE any Setup (textures, MeasureText).
     ChangeState(STATE_MENU);
@@ -159,6 +160,7 @@ int main(void)
     menuUnload();
     dialogueUnload();
     UnloadPuzzleImage();
+    CloseAudioDevice();
     CloseWindow();
     return 0;
 }
