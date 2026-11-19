@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include "game3.h"
 #include <stdbool.h>
 #include "raylib.h"
 #include "common.h"
@@ -36,7 +37,7 @@ static void SetMessage(const char *text, float seconds)
     game.messageTimer = seconds;
 }
 
-void Setup(void)
+void game3Setup(void)
 {
     game.hitbox[0] = (Rectangle){87, 143, 50, 50};
     game.hitbox[1] = (Rectangle){563, 98, 50, 50};
@@ -62,13 +63,26 @@ void Setup(void)
     SetMessage("Find the hidden key! Press H for a hint.", 4.0f);
 }
 
-void Update(void)
+int game3Update(void)
 {
     if (game.state == G_FINISHED)
     {
+        if (game.gameOver && IsKeyPressed(KEY_R))
+        {
+            game3Setup();
+            return G_RUNNING;
+        }
+
+        if (!game.gameOver)
+            return G_FINISHED;
+
+        return G_RUNNING;
+    }
+    if (game.state == G_FINISHED)
+    {
         if (IsKeyPressed(KEY_R))
-            Setup();
-        return;
+            game3Setup();
+        return G_RUNNING;
     }
 
     if (game.state == G_RUNNING)
@@ -130,9 +144,13 @@ void Update(void)
             }
         }
     }
+    if (game.found_count >= 5)
+        return G_FINISHED;
+
+    return G_RUNNING;
 }
 
-void Draw(void)
+void game3Draw(void)
 {
     ClearBackground(BLUE);
 
@@ -157,24 +175,4 @@ void Draw(void)
         int w = MeasureText(game.message, 24);
         DrawText(game.message, (SCREEN_W - w) / 2, 540, 24, YELLOW);
     }
-}
-
-int main(void)
-{
-    InitWindow(SCREEN_W, SCREEN_H, "FIND THE HIDDEN BOXES");
-    SetTargetFPS(60);
-
-    Setup();
-
-    while (!WindowShouldClose())
-    {
-        Update();
-
-        BeginDrawing();
-        Draw();
-        EndDrawing();
-    }
-
-    CloseWindow();
-    return 0;
 }
