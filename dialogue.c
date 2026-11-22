@@ -11,6 +11,16 @@
 #define BG_ARR 8
 #define CHAR_ARR 5
 #define MUSIC_ARR 2
+
+// Volumes (0.0 = silent, 1.0 = full). Change the music number and the
+// sound effects automatically stay 20% quieter than it.
+#define DIALOGUE_MUSIC_VOLUME 1.0f
+#define DIALOGUE_SFX_VOLUME (DIALOGUE_MUSIC_VOLUME * 0.8f)
+
+// Folder that holds the sound effect files. If your folder is spelled
+// differently, this is the only place to change it.
+#define DIALOGUE_SFX_DIR "assets/SFX/"
+
 // Dialogue box layout. Everything is calculated from the box's top edge,
 // so the whole block moves together if you change DIALOGUE_BOX_Y.
 #define DIALOGUE_BOX_X 50
@@ -71,6 +81,31 @@ typedef enum
     ROOM_404_MUSIC
 } MusicIndex;
 
+// Sound effects. NONE must stay first (value 0): a script line that doesn't
+// mention a sound automatically gets 0 = no sound.
+// SFX_COUNT must stay LAST: it is the size of the sound array.
+typedef enum
+{
+    NONE,
+    WHISPER_SLOW_1,
+    WHISPER_SLOW_2,
+    WHISPER_FEMALE,
+    RUMBLE,
+    RING,
+    FOOTSTEP,
+    DOOR1,
+    DOOR2,
+    CREEPY_LAUGH,
+    CLOCK,
+    CAR_SCREECH,
+    BIRDS,
+    MONITOR,
+    SIRENS,
+    TRUCK_HORN,
+    SLAM,
+    SFX_COUNT
+} sfxIndex;
+
 typedef struct
 {
     DialogueSpeaker speaker;
@@ -80,6 +115,7 @@ typedef struct
     CharLeftPos charPos;
     float charOffsetX;
     float charOffsetY;
+    sfxIndex SFX; // optional: leave it off the end of a line for "no sound"
 } DialogueLine;
 
 // ---------------------------------------------------------------------------
@@ -160,7 +196,7 @@ static Music dialogueMusic[MUSIC_ARR];
 static bool dialogueMusicLoaded = false;
 static MusicIndex currentMusic = MUSIC_NONE; // which song is playing right now
 
-// Loads one song and logs an error if the file can't be found.
+// Loads one song, sets its volume, and logs an error if the file can't be found.
 static Music dialogueLoadMusicFile(const char *path)
 {
     Music music = LoadMusicStream(path);
@@ -168,6 +204,10 @@ static Music dialogueLoadMusicFile(const char *path)
     if (music.stream.buffer == NULL)
     {
         TraceLog(LOG_ERROR, "DIALOGUE: FAILED TO LOAD MUSIC: %s", path);
+    }
+    else
+    {
+        SetMusicVolume(music, DIALOGUE_MUSIC_VOLUME);
     }
 
     return music;
@@ -254,6 +294,104 @@ static void dialogueUnloadMusic(void)
     dialogueMusicLoaded = false;
 }
 
+// ---------------------------------------------------------------------------
+// SOUND EFFECTS (loaded once, freed by dialogueUnload)
+// A sound effect is tied to ONE script line (the SFX field at the end of the
+// line). It plays once when that line appears, never loops, and is cut off
+// the moment the next line appears.
+// ---------------------------------------------------------------------------
+static Sound dialogueSfx[SFX_COUNT]; // slot 0 (NONE) stays empty on purpose
+static bool dialogueSfxLoaded = false;
+static sfxIndex currentSfx = NONE; // which effect is playing right now
+
+// Loads one sound, sets its volume, and logs an error if the file can't be found.
+static Sound dialogueLoadSoundFile(const char *path)
+{
+    Sound sound = LoadSound(path);
+
+    if (sound.frameCount == 0)
+    {
+        TraceLog(LOG_ERROR, "DIALOGUE: FAILED TO LOAD SOUND: %s", path);
+    }
+    else
+    {
+        SetSoundVolume(sound, DIALOGUE_SFX_VOLUME);
+    }
+
+    return sound;
+}
+
+static void dialogueSfxLoad(void)
+{
+    if (dialogueSfxLoaded)
+        return;
+
+    dialogueSfx[WHISPER_SLOW_1] = dialogueLoadSoundFile(DIALOGUE_SFX_DIR "WHISPER SLOW 1.wav");
+    dialogueSfx[WHISPER_SLOW_2] = dialogueLoadSoundFile(DIALOGUE_SFX_DIR "WHISPER SLOW 2.wav");
+    dialogueSfx[WHISPER_FEMALE] = dialogueLoadSoundFile(DIALOGUE_SFX_DIR "FEMALE WHISPER (MANY).wav");
+    dialogueSfx[RUMBLE] = dialogueLoadSoundFile(DIALOGUE_SFX_DIR "RUMBLE.wav");
+    dialogueSfx[RING] = dialogueLoadSoundFile(DIALOGUE_SFX_DIR "RING.wav");
+    dialogueSfx[FOOTSTEP] = dialogueLoadSoundFile(DIALOGUE_SFX_DIR "FOOTSTEP.wav");
+    dialogueSfx[DOOR1] = dialogueLoadSoundFile(DIALOGUE_SFX_DIR "DOOR 1.wav");
+    dialogueSfx[DOOR2] = dialogueLoadSoundFile(DIALOGUE_SFX_DIR "DOOR 2.wav");
+    dialogueSfx[CREEPY_LAUGH] = dialogueLoadSoundFile(DIALOGUE_SFX_DIR "CREEPY LAUGH.wav");
+    dialogueSfx[CLOCK] = dialogueLoadSoundFile(DIALOGUE_SFX_DIR "CLOCK TICKING.wav");
+    dialogueSfx[CAR_SCREECH] = dialogueLoadSoundFile(DIALOGUE_SFX_DIR "CAR SCREECH.wav");
+    dialogueSfx[BIRDS] = dialogueLoadSoundFile(DIALOGUE_SFX_DIR "BIRDS.wav");
+    dialogueSfx[MONITOR] = dialogueLoadSoundFile(DIALOGUE_SFX_DIR "MONITOR.wav");
+    dialogueSfx[TRUCK_HORN] = dialogueLoadSoundFile(DIALOGUE_SFX_DIR "TRUCK HORN.wav");
+    dialogueSfx[SIRENS] = dialogueLoadSoundFile(DIALOGUE_SFX_DIR "SIREN.wav");
+    dialogueSfx[SLAM] = dialogueLoadSoundFile(DIALOGUE_SFX_DIR "SLAM.wav");
+
+    dialogueSfxLoaded = true;
+}
+
+// Cuts off whatever effect is currently playing (if any).
+static void dialogueStopSfx(void)
+{
+    if (currentSfx != NONE)
+    {
+        StopSound(dialogueSfx[currentSfx]);
+        currentSfx = NONE;
+    }
+}
+
+// Called whenever a new line becomes the current one (same two places as the
+// music switch). First it cuts the previous line's effect, then it plays this
+// line's effect once, if it has one.
+static void dialoguePlaySfxForLine(const DialogueLine *line)
+{
+    dialogueStopSfx();
+
+    if (line->SFX == NONE)
+        return;
+
+    if (dialogueSfx[line->SFX].frameCount == 0)
+        return; // that file failed to load, so stay quiet instead of crashing
+
+    PlaySound(dialogueSfx[line->SFX]); // plays once, does not loop
+    currentSfx = line->SFX;
+}
+
+static void dialogueUnloadSfx(void)
+{
+    if (!dialogueSfxLoaded)
+        return;
+
+    dialogueStopSfx();
+
+    for (int i = 0; i < SFX_COUNT; i++)
+    {
+        if (dialogueSfx[i].frameCount > 0)
+        {
+            UnloadSound(dialogueSfx[i]);
+            dialogueSfx[i] = (Sound){0};
+        }
+    }
+
+    dialogueSfxLoaded = false;
+}
+
 // Works out where to draw a character for the current line.
 static Vector2 dialogueGetCharLeftPos(const DialogueLine *line, Texture2D tex, int screenHeight)
 {
@@ -302,25 +440,34 @@ static const char *dialogueGetSpeakerName(DialogueSpeaker s)
 // ---------------------------------------------------------------------------
 // SCRIPTS
 // Each line: {speaker, text, background, character, position, offsetX, offsetY}
+// To play a sound effect on a line, add its name as one more item at the end:
+//   {..., CHAR_LEFT_LOW, 0.0f, 0.0f, CAR_SCREECH},
+// Lines without it play no sound.
 // Raylib's default font only has plain ASCII, so em dashes are "--"
 // and ellipses are "...".
 // ---------------------------------------------------------------------------
 static const DialogueLine dialogueScript1[] = {
-    {SPEAKER_NONE, "A faint heart monitor. Distant, muffled voices.", HOSPITAL_ROOM, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
-    {SPEAKER_RENYE, "Urgh... w-where... am I?", HOSPITAL_ROOM, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
-    {SPEAKER_RENYE, "...Wait. Who am I?", HOSPITAL_ROOM, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
+    {SPEAKER_NONE, "A faint heart monitor. Distant, muffled voices.", HOSPITAL_ROOM, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f, MONITOR},
+    {SPEAKER_RENYE, "Urgh... w-where... am I?", HOSPITAL_ROOM, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f, MONITOR},
+    {SPEAKER_RENYE, "...Wait. Who am I?", HOSPITAL_ROOM, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f, MONITOR},
     {SPEAKER_NONE, "He slowly opens his eyes. The fluorescent lights above him blur together.", HOSPITAL_ROOM, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "A hospital...? Why am I in a hospital?", HOSPITAL_ROOM, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
-    {SPEAKER_NONE, "Sudden ringing in his ears.", HOSPITAL_ROOM, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
+    {SPEAKER_NONE, "Sudden ringing in his ears.", HOSPITAL_ROOM, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f, RING},
     {SPEAKER_RENYE, "Ah! My head...!", HOSPITAL_ROOM, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, -12.0f},
-    {SPEAKER_NONE, "Renye clutches his head as fragments of unfamiliar sounds echo in his mind. A distant horn. Screeching tires. A blinding flash of white.", HOSPITAL_ROOM, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
-    {SPEAKER_RENYE, "Stop...! What was that...?", HOSPITAL_ROOM, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, -8.0f},
+    {SPEAKER_NONE,
+     "Renye clutches his head as fragments of unfamiliar sounds echo in his mind. A distant horn. Screeching tires. A blinding flash of white.",
+     HOSPITAL_ROOM,
+     CHAR_NONE,
+     CHAR_LEFT_LOW,
+     0.0f,
+     0.0f, TRUCK_HORN},
+    {SPEAKER_RENYE, "Stop...! What was that...?", HOSPITAL_ROOM, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, -8.0f, SIRENS},
     {SPEAKER_NONE, "The sounds abruptly disappear.", HOSPITAL_ROOM, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "...", HOSPITAL_ROOM, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "Mom...?", HOSPITAL_ROOM, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "Why was that the first thing that came to mind?", HOSPITAL_ROOM, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "I... I have a mom, don't I?", HOSPITAL_ROOM, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
-    {SPEAKER_NONE, "A door opens. Footsteps approach his bedside.", HOSPITAL_ROOM, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
+    {SPEAKER_NONE, "A door opens. Footsteps approach his bedside.", HOSPITAL_ROOM, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f, DOOR1},
     {SPEAKER_GENE, "Ah, you're finally awake. Please, take it easy. Don't try to move around just yet.", HOSPITAL_ROOM, CHAR_GENE, CHAR_LEFT_LOW, 16.0f, 0.0f},
     {SPEAKER_GENE, "My name is Doctor Gene. You've been through a rather serious incident, and I'm sure you have plenty of questions.", HOSPITAL_ROOM, CHAR_GENE, CHAR_LEFT_LOW, 16.0f, 0.0f},
     {SPEAKER_RENYE, "An incident? What happened to me? Who am I?!", HOSPITAL_ROOM, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
@@ -337,11 +484,11 @@ static const DialogueLine dialogueScript1[] = {
     {SPEAKER_RENYE, "Then why can't I remember any of them?", HOSPITAL_ROOM, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "...Mom. Why is it only you that comes to mind?", HOSPITAL_ROOM, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_NONE, "A few minutes later.", HOSPITAL_ROOM, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
-    {SPEAKER_NONE, "Heart monitor fading into a low, distorted ringing.", HOSPITAL_ROOM, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
+    {SPEAKER_NONE, "Heart monitor fading into a low, distorted ringing.", HOSPITAL_ROOM, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f, MONITOR},
     {SPEAKER_RENYE, "I should probably get some sleep...", HOSPITAL_ROOM, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "Everything feels so heavy...", HOSPITAL_ROOM, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_NONE, "His eyes slowly close.", BLACK_OUT, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
-    {SPEAKER_NONE, "A distant truck horn. Tires screeching against the road.", BLACK_OUT, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
+    {SPEAKER_NONE, "A distant truck horn. Tires screeching against the road.", BLACK_OUT, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f, TRUCK_HORN},
     {SPEAKER_RENYE, "Huh...?", BLACK_OUT, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_NONE, "A blinding flash fills the screen.", BLACK_OUT, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "WHAT--?!", BLACK_OUT, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, -14.0f},
@@ -349,13 +496,13 @@ static const DialogueLine dialogueScript1[] = {
     {SPEAKER_RENYE, "...", BLACK_OUT, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "That... wasn't a normal dream.", BLACK_OUT, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_NONE, "Renye opens his eyes. The hospital bed is gone. He is now standing in a dimly lit room, surrounded by unfamiliar furniture and walls that seem to stretch into darkness.", SHOT1, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
-    {SPEAKER_RENYE, "Wait... where am I?!", SHOT1, CHAR_RENYE, CHAR_LEFT_CENTER, 0.0f, 0.0f},
-    {SPEAKER_RENYE, "This isn't my hospital room!", SHOT1, CHAR_RENYE, CHAR_LEFT_CENTER, 0.0f, 0.0f},
+    {SPEAKER_RENYE, "Wait... where am I?!", SHOT1, CHAR_RENYE, CHAR_LEFT_CENTER, 0.0f, 0.0f, WHISPER_SLOW_1},
+    {SPEAKER_RENYE, "This isn't my hospital room!", SHOT1, CHAR_RENYE, CHAR_LEFT_CENTER, 0.0f, 0.0f, CREEPY_LAUGH},
     {SPEAKER_RENYE, "Hello?! Is anybody there?!", SHOT1, CHAR_RENYE, CHAR_LEFT_CENTER, 0.0f, 0.0f},
     {SPEAKER_NONE, "His voice echoes unnaturally through the empty room.", SHOT1, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "Okay... okay. Calm down, Renye. Panicking isn't going to help.", SHOT1, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "...Although, I don't even know if that name belongs to me.", SHOT1, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
-    {SPEAKER_NONE, "A faint, distorted whisper from somewhere in the room.", SHOT1, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
+    {SPEAKER_NONE, "A faint, distorted whisper from somewhere in the room.", SHOT1, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f, WHISPER_SLOW_2},
     {SPEAKER_VOICE, "...Renye...", SHOT1, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "Who's there?!", SHOT1, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_NONE, "Silence. He notices a torn photograph lying on a nearby table.", SHOT1, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
@@ -379,7 +526,7 @@ static const DialogueLine dialogueScript1[] = {
     {SPEAKER_NONE, "He looks toward a locked door at the end of the room.", SHOT1, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "Whatever this place is, that photograph must mean something.", SHOT1, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "And if I want answers, I guess I'll have to start here.", SHOT1, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
-    {SPEAKER_NONE, "The door clicks open.", SHOT1, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
+    {SPEAKER_NONE, "The door clicks open.", SHOT1, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f, DOOR2},
     {SPEAKER_RENYE, "...Right. One step at a time.", SHOT1, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     // end of chunk -> main.c launches: Transition to GAME 1 -- BROKEN MEMORY.
 };
@@ -393,7 +540,7 @@ static const DialogueLine dialogueScript1AfterGame1[] = {
     {SPEAKER_MOTHER_VOICE, "You're capable of so much more, Renye. Why settle for this?", SHOT1, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "...Huh?", SHOT1, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "Why does that sound familiar?", SHOT1, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
-    {SPEAKER_NONE, "A low rumble passes through the room.", SHOT2, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
+    {SPEAKER_NONE, "A low rumble passes through the room.", SHOT2, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f, RUMBLE},
     {SPEAKER_RENYE, "Okay. I'm officially starting to hate this place.", SHOT2, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_NONE, "He notices another doorway opening. Beyond it stands a large landscape painting, its scenery strangely familiar despite its distorted appearance.", SHOT2, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "First a broken photograph, and now a giant painting?", SHOT2, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
@@ -428,7 +575,7 @@ static const DialogueLine dialogueScript2[] = {
     {SPEAKER_NONE, "Finally, he notices a small necklace with a flower-shaped pendant.", SHOT2, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "Hm? What's this?", SHOT2, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "A flower pendant...", SHOT2, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
-    {SPEAKER_NONE, "He holds it in his palm. For a brief moment, he hears a soft, indistinct laugh.", SHOT2, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
+    {SPEAKER_NONE, "He holds it in his palm. For a brief moment, he hears a soft, indistinct laugh.", SHOT2, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f, CREEPY_LAUGH},
     {SPEAKER_RENYE, "...Someone was wearing this.", SHOT2, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "I think...", SHOT2, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_NONE, "The sound vanishes.", SHOT2, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
@@ -441,7 +588,7 @@ static const DialogueLine dialogueScript2[] = {
     {SPEAKER_RENYE, "This... feels like someone I'm missing.", SHOT2, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_NONE, "A faint creaking sound comes from a wall nearby.", SHOT3, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "Huh? What was that?", SHOT3, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
-    {SPEAKER_NONE, "He examines the wall and discovers a narrow seam concealed behind a shelf. Pressing against it reveals a hidden compartment containing four picture frames and an empty space.", SHOT3, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
+    {SPEAKER_NONE, "He examines the wall and discovers a weird brick in the wall. Pressing it reveals a hidden compartment containing four picture frames and an empty space.", SHOT3, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "Seriously? Another hidden compartment?", SHOT3, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "Okay, this place is definitely trying to tell me something.", SHOT3, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_NONE, "He examines the four pictures. Their contents are too faded to make out clearly.", SHOT3, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
@@ -461,7 +608,7 @@ static const DialogueLine dialogueScript2[] = {
 
 static const DialogueLine dialogueScript3[] = {
     {SPEAKER_NONE, "The four pictures become fragments of a memory. The surroundings slowly transform into a familiar family home.", SHOT3, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
-    {SPEAKER_NONE, "A clock ticking. Distant household sounds.", SHOT3, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
+    {SPEAKER_NONE, "A clock ticking. Distant household sounds.", SHOT3, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f, CLOCK},
     {SPEAKER_RENYE, "What's happening...?", SHOT3, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "This place...", SHOT3, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "I've seen it before, haven't I?", SHOT3, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
@@ -515,7 +662,7 @@ static const DialogueLine dialogueScript3[] = {
     {SPEAKER_NONE, "He turns toward the door, tears forming in his eyes.", SHOT3, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_MOTHER, "Renye! Don't leave like this!", SHOT3, CHAR_MOTHER, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_YOUNG_RENYE, "Just leave me alone!", SHOT3, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, -10.0f},
-    {SPEAKER_NONE, "He storms out. The front door slams shut.", SHOT3, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
+    {SPEAKER_NONE, "He storms out. The front door slams shut.", SHOT3, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f, SLAM},
     {SPEAKER_NONE, "His mother stands motionless, staring at the door.", SHOT3, CHAR_MOTHER, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_MOTHER, "...Oh, Renye.", SHOT3, CHAR_MOTHER, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_MOTHER, "What have I done?", SHOT3, CHAR_MOTHER, CHAR_LEFT_LOW, 0.0f, 0.0f},
@@ -539,12 +686,12 @@ static const DialogueLine dialogueScript4[] = {
     {SPEAKER_RENYE, "No, no, no...", SHOT4, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_RENYE, "I remember now. I ran away from home, and I...", SHOT4, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_NONE, "He clutches his head. Fragments of the accident begin playing around him.", SHOT4, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
-    {SPEAKER_NONE, "A truck horn. Screeching tires. A desperate shout.", SHOT4, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
-    {SPEAKER_MOTHER_VOICE, "RENYE!", SHOT4, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
+    {SPEAKER_NONE, "A truck horn. Screeching tires. A desperate shout.", SHOT4, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f, TRUCK_HORN},
+    {SPEAKER_MOTHER_VOICE, "RENYE!", SHOT4, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f, CAR_SCREECH},
     {SPEAKER_RENYE, "...Mom?", SHOT4, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_NONE, "The memory continues. His mother, who had chased after him, sees the truck approaching and rushes toward him.", SHOT4, CHAR_MOTHER, CHAR_LEFT_LOW, 0.0f, 0.0f},
-    {SPEAKER_NONE, "Running footsteps. A sudden impact.", SHOT4, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
-    {SPEAKER_NONE, "The scene slows as she pushes Renye out of the truck's path.", SHOT4, CHAR_MOTHER, CHAR_LEFT_LOW, 0.0f, 0.0f},
+    {SPEAKER_NONE, "Running footsteps. A sudden impact.", SHOT4, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f, FOOTSTEP},
+    {SPEAKER_NONE, "The scene slows as she pushes Renye out of the truck's path.", SHOT4, CHAR_MOTHER, CHAR_LEFT_LOW, 0.0f, 0.0f, TRUCK_HORN},
     {SPEAKER_NONE, "Renye falls onto the roadside. His mother collapses nearby.", SHOT4, CHAR_MOTHER, CHAR_LEFT_LOW, 0.0f, 8.0f},
     {SPEAKER_YOUNG_RENYE, "M-Mom...?", SHOT4, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_NONE, "He crawls toward her, terrified and confused.", SHOT4, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
@@ -563,8 +710,8 @@ static const DialogueLine dialogueScript4[] = {
     {SPEAKER_YOUNG_RENYE, "Please, don't leave me...", SHOT4, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_NONE, "She looks at him one last time.", SHOT4, CHAR_MOTHER, CHAR_LEFT_LOW, 0.0f, 8.0f},
     {SPEAKER_MOTHER, "I love you, Renye...", SHOT4, CHAR_MOTHER, CHAR_LEFT_LOW, 0.0f, 8.0f},
-    {SPEAKER_NONE, "Her hand falls still.", SHOT4, CHAR_MOTHER, CHAR_LEFT_LOW, 0.0f, 10.0f},
-    {SPEAKER_NONE, "The world fades into a muffled ringing. Emergency sirens approach in the distance.", SHOT4, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
+    {SPEAKER_NONE, "Her hand falls still.", SHOT4, CHAR_MOTHER, CHAR_LEFT_LOW, 0.0f, 10.0f, SIRENS},
+    {SPEAKER_NONE, "The world fades into a muffled ringing. Emergency sirens approach in the distance.", SHOT4, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f, RING},
     {SPEAKER_NONE, "The memory shatters.", SHOT5, CHAR_NONE, CHAR_LEFT_LOW, 0.0f, 0.0f},
     {SPEAKER_NONE, "Renye falls to his knees in Room 404.", SHOT5, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 10.0f},
     {SPEAKER_RENYE, "...No...", SHOT5, CHAR_RENYE, CHAR_LEFT_LOW, 0.0f, 10.0f},
@@ -785,6 +932,7 @@ void dialogueSetup(dialogueChunk chunk)
 {
     dialogueLoadTextures(); // only does real work the first time
     dialogueLoadMusic();    // only does real work the first time
+    dialogueSfxLoad();      // only does real work the first time
 
     dialogueLines = dialogueChunks[chunk].lines;
     dialogueLineCount = dialogueChunks[chunk].count;
@@ -796,6 +944,7 @@ void dialogueSetup(dialogueChunk chunk)
 
     dialogueLoadLine();
     dialogueSwitchMusicForLine(&dialogueLines[dialogueLineIndex]);
+    dialoguePlaySfxForLine(&dialogueLines[dialogueLineIndex]);
 }
 
 // PUBLIC: call every frame while in a dialogue state.
@@ -804,7 +953,7 @@ void dialogueSetup(dialogueChunk chunk)
 int dialogueUpdate(void)
 {
     // Keep the current song fed to the speakers. Must run EVERY frame,
-    // or the music stutters and dies.
+    // or the music stutters and dies. (Sound effects don't need this.)
     if (currentMusic != MUSIC_NONE)
         UpdateMusicStream(dialogueMusic[currentMusic]);
 
@@ -845,14 +994,16 @@ int dialogueUpdate(void)
             if (dialogueLineIndex + 1 >= dialogueLineCount)
             {
                 // Nothing feeds the music stream outside of dialogue, so stop it here.
-                // (Game music will take over later.)
+                // (Game music will take over later.) Same for any sound effect.
                 dialogueStopMusic();
+                dialogueStopSfx();
                 return G_FINISHED;
             }
 
             dialogueLineIndex++;
             dialogueLoadLine();
             dialogueSwitchMusicForLine(&dialogueLines[dialogueLineIndex]);
+            dialoguePlaySfxForLine(&dialogueLines[dialogueLineIndex]);
         }
     }
 
@@ -905,9 +1056,10 @@ void dialogueDraw(void)
     DrawText(dialogueCurrentText, DIALOGUE_BOX_X + 20, DIALOGUE_BOX_Y + 12, DIALOGUE_FONT_SIZE, WHITE);
 }
 
-// PUBLIC: call once before CloseAudioDevice() / CloseWindow() to free every image and song.
+// PUBLIC: call once before CloseAudioDevice() / CloseWindow() to free every image, song and sound.
 void dialogueUnload(void)
 {
     dialogueUnloadMusic();
+    dialogueUnloadSfx();
     dialogueUnloadTextures();
 }

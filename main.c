@@ -1,4 +1,3 @@
-
 #include "raylib.h"
 #include "common.h"
 #include "menu.h"
@@ -9,21 +8,27 @@
 #define SCREEN_W 800
 #define SCREEN_H 720
 
+// ---------------------------------------------------------------
+// THE CHANNEL LIST. Only main.c owns this.
+// Test flow: Menu -> Dialogue 1 -> Game 1 -> Dialogue 2 -> Game 2 -> End
+// ---------------------------------------------------------------
 typedef enum
 {
     STATE_MENU,
-    STATE_DIALOGUE_1,
+    STATE_DIALOGUE_1, // intro (DIALOGUE_CHUNK1)
     STATE_GAME1,
-    STATE_DIALOGUE_2,
+    STATE_DIALOGUE_2, // after game 1 (DIALOGUE_CHUNK1_AFTER_GAME1)
     STATE_GAME2,
-    STATE_END
+    STATE_END // test finished
 } GameState;
 
 static GameState currentState = STATE_MENU;
 
-// --------------------------------------------------
-// CHANGE GAME STATE
-// --------------------------------------------------
+// ---------------------------------------------------------------
+// ChangeState: the ONE place where the channel changes.
+// The Setup of the state we are ENTERING is called here, so it
+// runs exactly once per switch.
+// ---------------------------------------------------------------
 static void ChangeState(GameState next)
 {
     currentState = next;
@@ -33,145 +38,89 @@ static void ChangeState(GameState next)
     case STATE_MENU:
         menuSetup();
         break;
-
     case STATE_DIALOGUE_1:
         dialogueSetup(DIALOGUE_CHUNK1);
         break;
-
     case STATE_GAME1:
         game1Setup();
         break;
-
     case STATE_DIALOGUE_2:
         dialogueSetup(DIALOGUE_CHUNK1_AFTER_GAME1);
         break;
-
     case STATE_GAME2:
         game2Setup();
         break;
-
     case STATE_END:
         break;
     }
 }
 
-// --------------------------------------------------
-// MAIN
-// --------------------------------------------------
 int main(void)
 {
-    InitWindow(SCREEN_W, SCREEN_H, "ROOM 404");
+    InitWindow(SCREEN_W, SCREEN_H, "Room 404 - Test Build");
     SetTargetFPS(60);
-
-    // Initialize audio before loading dialogue music.
     InitAudioDevice();
 
-    // Start at the main menu.
+    // The window must exist BEFORE any Setup (textures, MeasureText).
     ChangeState(STATE_MENU);
 
     while (!WindowShouldClose())
     {
-        // ------------------------------------------
-        // DEBUG SHORTCUTS
-        // ------------------------------------------
+        // ---------- TEST SHORTCUTS: jump straight to a state ----------
         if (IsKeyPressed(KEY_F1))
             ChangeState(STATE_MENU);
-
         if (IsKeyPressed(KEY_F2))
             ChangeState(STATE_DIALOGUE_1);
-
         if (IsKeyPressed(KEY_F3))
             ChangeState(STATE_GAME1);
-
         if (IsKeyPressed(KEY_F4))
             ChangeState(STATE_DIALOGUE_2);
-
         if (IsKeyPressed(KEY_F5))
             ChangeState(STATE_GAME2);
 
-        // ------------------------------------------
-        // UPDATE
-        // ------------------------------------------
+        // ---------- UPDATE: route this frame to the active state ----------
         switch (currentState)
         {
         case STATE_MENU:
-        {
-            int result = menuUpdate();
-
-            if (result == G_FINISHED)
-            {
+            if (menuUpdate() == G_FINISHED)
                 ChangeState(STATE_DIALOGUE_1);
-            }
-            else if (result == G_QUIT)
-            {
-                goto CLEANUP;
-            }
-
             break;
-        }
 
         case STATE_DIALOGUE_1:
-        {
             if (dialogueUpdate() == G_FINISHED)
-            {
                 ChangeState(STATE_GAME1);
-            }
-
             break;
-        }
 
         case STATE_GAME1:
-        {
             game1Update();
 
+            // Game 1 reports "done" through its public flag.
             if (game1ContinueRequested)
             {
-                game1ContinueRequested = 0;
-
-                UnloadPuzzleImage();
-
+                game1ContinueRequested = 0; // clear it so it can't fire twice
+                UnloadPuzzleImage();        // free game 1's texture
                 ChangeState(STATE_DIALOGUE_2);
             }
-
             break;
-        }
 
         case STATE_DIALOGUE_2:
-        {
             if (dialogueUpdate() == G_FINISHED)
-            {
                 ChangeState(STATE_GAME2);
-            }
-
             break;
-        }
 
         case STATE_GAME2:
-        {
             if (game2Update() == G_FINISHED)
-            {
                 ChangeState(STATE_END);
-            }
-
             break;
-        }
 
         case STATE_END:
-        {
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
-            {
                 ChangeState(STATE_MENU);
-            }
-
             break;
         }
-        }
 
-        // ------------------------------------------
-        // DRAW
-        // ------------------------------------------
+        // ---------- DRAW: same routing, drawing only ----------
         BeginDrawing();
-
         ClearBackground(BLACK);
 
         switch (currentState)
@@ -195,49 +144,23 @@ int main(void)
 
         case STATE_END:
         {
-            const char *title = "ROOM 404";
-            const char *subtitle = "END OF TEST BUILD";
-            const char *instruction = "Click anywhere to return to the menu";
+            const char *title = "TEST COMPLETE";
+            const char *sub = "Click to return to the menu";
 
-            DrawText(
-                title,
-                (SCREEN_W - MeasureText(title, 48)) / 2,
-                270,
-                48,
-                WHITE);
-
-            DrawText(
-                subtitle,
-                (SCREEN_W - MeasureText(subtitle, 24)) / 2,
-                350,
-                24,
-                GRAY);
-
-            DrawText(
-                instruction,
-                (SCREEN_W - MeasureText(instruction, 18)) / 2,
-                420,
-                18,
-                LIGHTGRAY);
-
-            break;
+            DrawText(title, (SCREEN_W - MeasureText(title, 48)) / 2, 300, 48, RAYWHITE);
+            DrawText(sub, (SCREEN_W - MeasureText(sub, 22)) / 2, 370, 22, GRAY);
         }
+        break;
         }
 
         EndDrawing();
     }
 
-// --------------------------------------------------
-// CLEANUP
-// --------------------------------------------------
-CLEANUP:
-
+    // ---------- CLEANUP: free everything before closing ----------
     menuUnload();
     dialogueUnload();
     UnloadPuzzleImage();
-
     CloseAudioDevice();
     CloseWindow();
-
     return 0;
 }

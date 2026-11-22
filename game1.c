@@ -12,6 +12,7 @@
 #define GRID_X 45
 #define GRID_Y 155
 #define MAX_MOVES 20
+#define MAX_LIVES 3
 
 // HORROR COLORS
 #define DARK_BLOOD CLITERAL(Color){75, 0, 8, 255}
@@ -24,35 +25,38 @@
 #define BUTTON_HOVER CLITERAL(Color){185, 0, 25, 255}
 
 // GAME STATE
-int puzzle[TILE_COUNT];
-int selected = -1;
-int moves = 0;
-int won = 0;
-int gameOver = 0;
-int lives = 3;
-int game1ContinueRequested = 0;
+static int puzzle[TILE_COUNT];
+static int selected = -1;
+static int moves = 0;
+static int won = 0;
+static int gameOver = 0;
+static int lives = MAX_LIVES;
+int game1ContinueRequested = 0; // public: declared extern in game1.h
 
-// IMAGE / DRAWING FUNCTION DECLARATIONS
-void LoadPuzzleImage(void);
-void UnloadPuzzleImage(void);
-void DrawBloodDrips(void);
-void DrawHorrorBackground(void);
-void DrawPuzzlePiece(int index, int piece, int selectedIndex);
-void DrawNextFloorButton(void);
-void DrawVictoryScreen(void);
-void DrawGameOverScreen(void);
-void DrawImagePreview(void);
+static Rectangle button = {225, 430, 300, 65};
+
+// PRIVATE FUNCTION DECLARATIONS
+static void LoadPuzzleImage(void);
+static void DrawHorrorBackground(void);
+static void DrawPuzzlePiece(int index, int piece, int selectedIndex);
+static void DrawGameOverScreen(void);
+static void DrawImagePreview(void);
+static void DrawNextFloorButton(void);
+static void DrawVictoryScreen(void);
+static int CheckWin(const int board[]);
+static void ShufflePuzzle(int board[]);
+
+// PUBLIC FUNCTIONS (declared in game1.h)
 void game1Setup(void);
 void game1Update(void);
 void game1Draw(void);
-int CheckWin(int puzzle[]);
-void ShufflePuzzle(int puzzle[]);
+void UnloadPuzzleImage(void);
 
-int CheckWin(int puzzle[])
+static int CheckWin(const int board[])
 {
     for (int i = 0; i < TILE_COUNT; i++)
     {
-        if (puzzle[i] != i + 1)
+        if (board[i] != i + 1)
         {
             return 0;
         }
@@ -61,12 +65,12 @@ int CheckWin(int puzzle[])
     return 1;
 }
 
-void ShufflePuzzle(int puzzle[])
+static void ShufflePuzzle(int board[])
 {
     // Start with the correct arrangement.
     for (int i = 0; i < TILE_COUNT; i++)
     {
-        puzzle[i] = i + 1;
+        board[i] = i + 1;
     }
 
     // Randomly shuffle the numbers.
@@ -74,17 +78,17 @@ void ShufflePuzzle(int puzzle[])
     {
         int j = GetRandomValue(0, i);
 
-        int temp = puzzle[i];
-        puzzle[i] = puzzle[j];
-        puzzle[j] = temp;
+        int temp = board[i];
+        board[i] = board[j];
+        board[j] = temp;
     }
 
     // Prevent the puzzle from starting solved.
-    if (CheckWin(puzzle))
+    if (CheckWin(board))
     {
-        int temp = puzzle[0];
-        puzzle[0] = puzzle[1];
-        puzzle[1] = temp;
+        int temp = board[0];
+        board[0] = board[1];
+        board[1] = temp;
     }
 
     selected = -1;
@@ -98,9 +102,9 @@ void game1Setup(void)
     // The main ROOM 404 program owns InitWindow() and SetTargetFPS().
     SetRandomSeed((unsigned int)time(NULL));
     game1ContinueRequested = 0;
+    lives = MAX_LIVES;
 
     LoadPuzzleImage();
-
     ShufflePuzzle(puzzle);
 }
 
@@ -108,10 +112,10 @@ void game1Update(void)
 {
     Vector2 mouse = GetMousePosition();
 
-    // R starts the game over with all 3 lives restored.
+    // R starts the game over with all lives restored.
     if (IsKeyPressed(KEY_R))
     {
-        lives = 3;
+        lives = MAX_LIVES;
         game1ContinueRequested = 0;
         LoadPuzzleImage();
         ShufflePuzzle(puzzle);
@@ -119,8 +123,7 @@ void game1Update(void)
 
     if (won && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
     {
-        Rectangle nextButton = {225, 430, 300, 65};
-        if (CheckCollisionPointRec(mouse, nextButton))
+        if (CheckCollisionPointRec(mouse, button))
         {
             // Main dialogue controller checks this and starts the next story chunk.
             game1ContinueRequested = 1;
@@ -191,15 +194,13 @@ void game1Update(void)
 // DRAWING AND IMAGE FUNCTIONS (merged from game1Draw.c)
 // ============================================================
 
-#include <math.h>
-
 // ==========================================
 // IMAGE TEXTURE
 // ==========================================
 
-Texture2D puzzleImage = {0};
+static Texture2D puzzleImage = {0};
 
-void LoadPuzzleImage(void)
+static void LoadPuzzleImage(void)
 {
     // Available puzzle images
     const char *images[] = {
@@ -207,8 +208,10 @@ void LoadPuzzleImage(void)
         "assets/image2g1.png",
         "assets/image3g1.png"};
 
+    int imageCount = (int)(sizeof(images) / sizeof(images[0]));
+
     // Randomly select an image
-    int randomImage = GetRandomValue(0, 2);
+    int randomImage = GetRandomValue(0, imageCount - 1);
 
     // Unload previous image
     if (puzzleImage.id != 0)
@@ -242,32 +245,10 @@ void UnloadPuzzleImage(void)
 }
 
 // ==========================================
-// BLOOD EFFECTS
-// ==========================================
-
-void DrawBloodDrips(void)
-{
-    DrawRectangle(55, 0, 24, 35, DARK_BLOOD);
-    DrawCircle(67, 39, 12, DARK_BLOOD);
-
-    DrawRectangle(190, 0, 15, 24, BLOOD_RED);
-    DrawCircle(197, 28, 8, BLOOD_RED);
-
-    DrawRectangle(355, 0, 30, 43, DARK_BLOOD);
-    DrawCircle(370, 48, 15, DARK_BLOOD);
-
-    DrawRectangle(570, 0, 20, 30, BLOOD_RED);
-    DrawCircle(580, 35, 10, BLOOD_RED);
-
-    DrawRectangle(730, 0, 28, 48, DARK_BLOOD);
-    DrawCircle(744, 53, 14, DARK_BLOOD);
-}
-
-// ==========================================
 // HORROR BACKGROUND
 // ==========================================
 
-void DrawHorrorBackground(void)
+static void DrawHorrorBackground(void)
 {
     ClearBackground(DARK_BG);
 
@@ -322,7 +303,7 @@ void DrawHorrorBackground(void)
 // IMAGE PUZZLE PIECES
 // ==========================================
 
-void DrawPuzzlePiece(int index, int piece, int selectedIndex)
+static void DrawPuzzlePiece(int index, int piece, int selectedIndex)
 {
     int row = index / GRID_SIZE;
     int col = index % GRID_SIZE;
@@ -414,11 +395,9 @@ void DrawPuzzlePiece(int index, int piece, int selectedIndex)
 // NEXT FLOOR BUTTON
 // ==========================================
 
-void DrawNextFloorButton(void)
+static void DrawNextFloorButton(void)
 {
     Vector2 mouse = GetMousePosition();
-
-    Rectangle button = {225, 430, 300, 65};
 
     int hovered = CheckCollisionPointRec(mouse, button);
 
@@ -451,7 +430,7 @@ void DrawNextFloorButton(void)
 // VICTORY SCREEN
 // ==========================================
 
-void DrawVictoryScreen(void)
+static void DrawVictoryScreen(void)
 {
     DrawRectangle(
         0, 0,
@@ -475,7 +454,7 @@ void DrawVictoryScreen(void)
 // GAME OVER SCREEN
 // ==========================================
 
-void DrawGameOverScreen(void)
+static void DrawGameOverScreen(void)
 {
     DrawRectangle(
         0, 0,
@@ -485,7 +464,7 @@ void DrawGameOverScreen(void)
     DrawText("GAME OVER", 235, 260, 50, BLOOD_RED);
 
     DrawText(
-        "YOU LOST ALL 3 LIVES!",
+        TextFormat("YOU LOST ALL %d LIVES!", MAX_LIVES),
         228, 330, 25, GHOST_WHITE);
 
     DrawText(
@@ -497,17 +476,18 @@ void DrawGameOverScreen(void)
 // IMAGE PREVIEW
 // ==========================================
 
-void DrawImagePreview(void)
+static void DrawImagePreview(void)
 {
     if (puzzleImage.id == 0)
         return;
 
-    // Crop the image into a square
+    // Use the WHOLE image, same as the puzzle tiles do.
+    // (Images should be square, e.g. 420x420, so this isn't stretched.)
     Rectangle source = {
         0,
-        256,
+        0,
         (float)puzzleImage.width,
-        1536};
+        (float)puzzleImage.height};
 
     // Square preview
     Rectangle destination = {
@@ -574,7 +554,7 @@ void game1Draw(void)
 
     // Show remaining lives.
     DrawText(
-        TextFormat("LIVES: %d / 3", lives),
+        TextFormat("LIVES: %d / %d", lives, MAX_LIVES),
         panelX, 390, 20, BLOOD_RED);
 
     DrawText("OBJECTIVE:", panelX, 410, 18, BLOOD_RED);
