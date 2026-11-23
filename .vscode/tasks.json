@@ -8,6 +8,7 @@
             "args": [
                 "${workspaceFolder}/game1.c",
                 "${workspaceFolder}/game2.c",
+                "${workspaceFolder}/game3.c",
                 "${workspaceFolder}/dialogue.c",
                 "${workspaceFolder}/menu.c",
                 "${workspaceFolder}/main.c",

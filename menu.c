@@ -8,6 +8,7 @@
 
 #define BUTTON_WIDTH 200
 #define BUTTON_HEIGHT 80
+#define BUTTON_SPACING 15
 #define BUTTON_START_Y 300
 #define BUTTON_X ((SCREEN_WIDTH - BUTTON_WIDTH) / 2)
 
@@ -19,10 +20,13 @@
 
 // MENU STATE (private to this file)
 static Rectangle startButton = {BUTTON_X, BUTTON_START_Y, BUTTON_WIDTH, BUTTON_HEIGHT};
+static Rectangle quitButton = {BUTTON_X, BUTTON_START_Y + (BUTTON_HEIGHT + BUTTON_SPACING), BUTTON_WIDTH, BUTTON_HEIGHT};
 
 static Vector2 mousePoint;
 static Texture2D menuTexture;
 static bool hoveringStart;
+static bool hoveringQuit;
+static bool shouldQuit;
 
 void menuSetup(void)
 {
@@ -33,15 +37,17 @@ void menuSetup(void)
         menuTexture = (Texture2D){0};
     }
 
-    menuTexture = LoadTexture("assets/room 404 test.png");
+    menuTexture = LoadTexture("assets/bg/SHOT 2.png");
 
     if (menuTexture.id == 0)
     {
-        TraceLog(LOG_ERROR, "FAILED TO LOAD MENU IMAGE: assets/room 404 test.png");
+        TraceLog(LOG_ERROR, "FAILED TO LOAD MENU IMAGE: assets/bg/SHOT 2.png");
     }
 
     mousePoint = (Vector2){0, 0};
     hoveringStart = false;
+    hoveringQuit = false;
+    shouldQuit = false;
 }
 
 // ---------------- Update (input and state changes only) ----------------
@@ -49,13 +55,33 @@ int menuUpdate(void)
 {
     mousePoint = GetMousePosition();
     hoveringStart = CheckCollisionPointRec(mousePoint, startButton);
+    hoveringQuit = CheckCollisionPointRec(mousePoint, quitButton);
 
-    if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON) && hoveringStart)
+    if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON))
     {
-        return G_FINISHED; // main.c moves on to the intro dialogue
+        if (hoveringStart)
+            return G_FINISHED; // main.c moves on to the intro dialogue
+
+        if (hoveringQuit)
+            shouldQuit = true; // main.c reads this through menuShouldQuit()
     }
 
     return G_RUNNING;
+}
+
+// Draws one button with its label centered inside it.
+static void DrawMenuButton(Rectangle button, const char *label, bool hovered)
+{
+    DrawRectangleRec(button, hovered ? WHITE : BLACK);
+
+    int textWidth = MeasureText(label, BUTTON_FONT_SIZE);
+
+    DrawText(
+        label,
+        (int)(button.x + (button.width - textWidth) / 2),
+        (int)(button.y + (button.height - BUTTON_FONT_SIZE) / 2),
+        BUTTON_FONT_SIZE,
+        hovered ? GRAY : WHITE);
 }
 
 // ---------------- Draw (drawing only, no state changes) ----------------
@@ -74,17 +100,8 @@ void menuDraw(void)
     int titleWidth = MeasureText(TITLE_TEXT, TITLE_FONT_SIZE);
     DrawText(TITLE_TEXT, (SCREEN_WIDTH - titleWidth) / 2, TITLE_Y, TITLE_FONT_SIZE, BLACK);
 
-    // Start button
-    DrawRectangleRec(startButton, hoveringStart ? WHITE : BLACK);
-
-    int textWidth = MeasureText("START", BUTTON_FONT_SIZE);
-
-    DrawText(
-        "START",
-        (int)(startButton.x + (BUTTON_WIDTH - textWidth) / 2),
-        (int)(startButton.y + (BUTTON_HEIGHT - BUTTON_FONT_SIZE) / 2),
-        BUTTON_FONT_SIZE,
-        hoveringStart ? GRAY : WHITE);
+    DrawMenuButton(startButton, "START", hoveringStart);
+    DrawMenuButton(quitButton, "QUIT", hoveringQuit);
 }
 
 void menuUnload(void)
@@ -94,4 +111,9 @@ void menuUnload(void)
         UnloadTexture(menuTexture);
         menuTexture = (Texture2D){0};
     }
+}
+
+bool menuShouldQuit(void)
+{
+    return shouldQuit;
 }
