@@ -4,7 +4,7 @@
 extern int game1ContinueRequested;
 
 void game1Setup(void);
-void game1Update(void);
+int game1Update(void);
 void game1Draw(void);
 void UnloadPuzzleImage(void);
 

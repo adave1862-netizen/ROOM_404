@@ -37,7 +37,7 @@ void menuSetup(void)
         menuTexture = (Texture2D){0};
     }
 
-    menuTexture = LoadTexture("assets/bg/SHOT 2.png");
+    menuTexture = LoadTexture("assets/bg/G2/G2 SHOT3.png");
 
     if (menuTexture.id == 0)
     {

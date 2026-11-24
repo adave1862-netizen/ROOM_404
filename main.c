@@ -4,13 +4,15 @@
 #include "dialogue.h"
 #include "game1.h"
 #include "game2.h"
+#include "game3.h"
 
 #define SCREEN_W 800
 #define SCREEN_H 720
 
 // ---------------------------------------------------------------
 // THE CHANNEL LIST. Only main.c owns this.
-// Test flow: Menu -> Dialogue 1 -> Game 1 -> Dialogue 2 -> Game 2 -> End
+// Flow: Menu -> Dialogue 1 -> Game 1 -> Dialogue 2 -> Game 2
+//       -> Dialogue 3 -> Game 3 -> Fight -> Alley -> End
 // ---------------------------------------------------------------
 typedef enum
 {
@@ -19,7 +21,12 @@ typedef enum
     STATE_GAME1,
     STATE_DIALOGUE_2, // after game 1 (DIALOGUE_CHUNK1_AFTER_GAME1)
     STATE_GAME2,
-    STATE_END // test finished
+    STATE_DIALOGUE_3,
+    STATE_GAME3,
+    STATE_DIALOGUE_FIGHT,
+    STATE_DIALOGUE_ALLEY,
+    STATE_DIALOGUE_END,
+    STATE_END // game finished
 } GameState;
 
 static GameState currentState = STATE_MENU;
@@ -50,6 +57,21 @@ static void ChangeState(GameState next)
     case STATE_GAME2:
         game2Setup();
         break;
+    case STATE_DIALOGUE_3:
+        dialogueSetup(DIALOGUE_CHUNK2);
+        break;
+    case STATE_GAME3:
+        game3Setup();
+        break;
+    case STATE_DIALOGUE_FIGHT:
+        dialogueSetup(DIALOGUE_CHUNK3);
+        break;
+    case STATE_DIALOGUE_ALLEY:
+        dialogueSetup(DIALOGUE_CHUNK4);
+        break;
+    case STATE_DIALOGUE_END:
+        dialogueSetup(DIALOGUE_CHUNK5);
+        break;
     case STATE_END:
         break;
     }
@@ -77,6 +99,16 @@ int main(void)
             ChangeState(STATE_DIALOGUE_2);
         if (IsKeyPressed(KEY_F5))
             ChangeState(STATE_GAME2);
+        if (IsKeyPressed(KEY_F6))
+            ChangeState(STATE_DIALOGUE_3);
+        if (IsKeyPressed(KEY_F7))
+            ChangeState(STATE_GAME3);
+        if (IsKeyPressed(KEY_F8))
+            ChangeState(STATE_DIALOGUE_FIGHT);
+        if (IsKeyPressed(KEY_F9))
+            ChangeState(STATE_DIALOGUE_ALLEY);
+        if (IsKeyPressed(KEY_F10))
+            ChangeState(STATE_DIALOGUE_END);
 
         // ---------- UPDATE: route this frame to the active state ----------
         switch (currentState)
@@ -92,13 +124,10 @@ int main(void)
             break;
 
         case STATE_GAME1:
-            game1Update();
-
             // Game 1 reports "done" through its public flag.
-            if (game1ContinueRequested)
+            if (game1Update() == G_FINISHED)
             {
-                game1ContinueRequested = 0; // clear it so it can't fire twice
-                UnloadPuzzleImage();        // free game 1's texture
+                UnloadPuzzleImage();
                 ChangeState(STATE_DIALOGUE_2);
             }
             break;
@@ -110,6 +139,31 @@ int main(void)
 
         case STATE_GAME2:
             if (game2Update() == G_FINISHED)
+                ChangeState(STATE_DIALOGUE_3);
+            break;
+
+        case STATE_DIALOGUE_3:
+            if (dialogueUpdate() == G_FINISHED)
+                ChangeState(STATE_GAME3);
+            break;
+
+        case STATE_GAME3:
+            if (game3Update() == G_FINISHED)
+                ChangeState(STATE_DIALOGUE_FIGHT);
+            break;
+
+        case STATE_DIALOGUE_FIGHT:
+            if (dialogueUpdate() == G_FINISHED)
+                ChangeState(STATE_DIALOGUE_ALLEY);
+            break;
+
+        case STATE_DIALOGUE_ALLEY:
+            if (dialogueUpdate() == G_FINISHED)
+                ChangeState(STATE_DIALOGUE_END);
+            break;
+
+        case STATE_DIALOGUE_END:
+            if (dialogueUpdate() == G_FINISHED)
                 ChangeState(STATE_END);
             break;
 
@@ -131,6 +185,10 @@ int main(void)
 
         case STATE_DIALOGUE_1:
         case STATE_DIALOGUE_2:
+        case STATE_DIALOGUE_3:
+        case STATE_DIALOGUE_FIGHT:
+        case STATE_DIALOGUE_ALLEY:
+        case STATE_DIALOGUE_END:
             dialogueDraw();
             break;
 
@@ -140,6 +198,10 @@ int main(void)
 
         case STATE_GAME2:
             game2Draw();
+            break;
+
+        case STATE_GAME3:
+            game3Draw();
             break;
 
         case STATE_END:
@@ -158,8 +220,10 @@ int main(void)
 
     // ---------- CLEANUP: free everything before closing ----------
     menuUnload();
-    dialogueUnload();
-    UnloadPuzzleImage();
+    dialogueUnload();    // dialogue
+    UnloadPuzzleImage(); // game1
+    game2Unload();       // game2
+    game3Unload();       // game3
     CloseAudioDevice();
     CloseWindow();
     return 0;

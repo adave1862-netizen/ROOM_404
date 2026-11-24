@@ -1,16 +1,21 @@
 #include "game2.h"
 #include <stdio.h>
 #include <stdbool.h>
+#include <string.h>
 #include "raylib.h"
 #include "common.h"
 
 // GAME SETTINGS
 #define SCREEN_W 800
 #define SCREEN_H 720
-#define MAX_LIVES 10
-#define MAX_HINTS 3
+#define MAX_LIVES 5
+#define MAX_HINTS 5
 #define HITBOX_COUNT 5
 #define HINT_DURATION 2.0f
+#define HINT_FONT_SIZE 22
+#define CHECK_BOX_SIZE 48.0f
+
+static const Color BG = {14, 11, 17, 255};
 
 // What is happening INSIDE game 2 (private to this file).
 // This is separate from G_RUNNING / G_FINISHED, which only tells main.c
@@ -32,19 +37,50 @@ typedef struct
     int found_count;
 
     float hintTimer;
-    const char *hintText; // which hint is currently on screen
+    bool hasHint;
     float messageTimer;
     char message[64];
 } Game;
 
 static Game game;
 static Game2State gameState = GAME2_PLAYING;
+static char wrappedHint[256] = "";
 
 // One text per hint. Edit these later.
 static const char *hintTexts[MAX_HINTS] = {
-    "HINT 1: EDIT ME LATER",
-    "HINT 2: EDIT ME LATER",
-    "HINT 3: EDIT ME LATER"};
+    "HINT 1: Where lines of logic breathe life into endless possibilities.",
+    "HINT 2: For eyes that seek clarity in a world full of complex codes.",
+    "HINT 3: A symbol of love of a mother carried by a single flower.",
+    "HINT 4: Lies in it the treasures hold, tools and memories carried to be told.",
+    "HINT 5: Between its leaves you cover it with thoughts, beliefs, and things you forgot."};
+
+static Texture2D G2_BG = {0};
+static Texture2D G2_CHECK = {0};
+
+static void hintWrap(const char *src, char *dst, int dstSize, int maxWidth, int fontSize)
+{
+    snprintf(dst, (size_t)dstSize, "%s", src);
+    int lineStart = 0;
+    int lastSpace = -1;
+
+    for (int i = 0; dst[i] != '\0'; i++)
+    {
+        if (dst[i] == ' ')
+            lastSpace = i;
+
+        char saved = dst[i + 1];
+        dst[i + 1] = '\0';
+        int width = MeasureText(dst + lineStart, fontSize);
+        dst[i + 1] = saved;
+
+        if (width > maxWidth && lastSpace > lineStart)
+        {
+            dst[lastSpace] = '\n';
+            lineStart = lastSpace + 1;
+            lastSpace = -1;
+        }
+    }
+}
 
 static void SetMessage(const char *text, float seconds)
 {
@@ -52,15 +88,62 @@ static void SetMessage(const char *text, float seconds)
     game.messageTimer = seconds;
 }
 
+void g2Load(void)
+{
+    const char *bgPath = "assets/GAME ASSETS/G2 ASSET.png";
+    const char *checkPath = "assets/GAME ASSETS/CHECK.png";
+
+    if (G2_BG.id != 0)
+    {
+        UnloadTexture(G2_BG);
+        G2_BG = (Texture2D){0};
+    }
+
+    G2_BG = LoadTexture(bgPath);
+    if (G2_BG.id == 0)
+        TraceLog(LOG_ERROR, "FAILED TO LOAD BG: %s", bgPath);
+    else
+        TraceLog(LOG_INFO, "Loaded background image: %s", bgPath);
+
+    if (G2_CHECK.id != 0)
+    {
+        UnloadTexture(G2_CHECK);
+        G2_CHECK = (Texture2D){0};
+    }
+
+    G2_CHECK = LoadTexture(checkPath);
+    if (G2_CHECK.id == 0)
+        TraceLog(LOG_ERROR, "FAILED TO LOAD CHECK: %s", checkPath);
+    else
+        TraceLog(LOG_INFO, "Loaded check image: %s", checkPath);
+}
+
+void G2Unload(void)
+{
+    if (G2_BG.id != 0)
+    {
+        UnloadTexture(G2_BG);
+        G2_BG = (Texture2D){0};
+    }
+
+    if (G2_CHECK.id != 0)
+    {
+        UnloadTexture(G2_CHECK);
+        G2_CHECK = (Texture2D){0};
+    }
+}
+
 void game2Setup(void)
 {
+    g2Load();
+
     gameState = GAME2_PLAYING;
 
-    game.hitbox[0] = (Rectangle){87, 143, 50, 50};
-    game.hitbox[1] = (Rectangle){563, 98, 50, 50};
-    game.hitbox[2] = (Rectangle){342, 261, 50, 50};
-    game.hitbox[3] = (Rectangle){688, 372, 50, 50};
-    game.hitbox[4] = (Rectangle){175, 447, 50, 50};
+    game.hitbox[0] = (Rectangle){200, 612, 55, 28};   // GRAY
+    game.hitbox[1] = (Rectangle){713, 148, 25, 120};  // BLUE GOOD
+    game.hitbox[2] = (Rectangle){312, 581, 100, 100}; // RED GOOD
+    game.hitbox[3] = (Rectangle){630, 420, 75, 25};   // BLACK GOOD
+    game.hitbox[4] = (Rectangle){145, 435, 85, 70};   // YELLOW
 
     for (int i = 0; i < HITBOX_COUNT; i++)
     {
@@ -71,7 +154,8 @@ void game2Setup(void)
     game.hintsLeft = MAX_HINTS;
     game.found_count = 0;
     game.hintTimer = 0.0f;
-    game.hintText = NULL;
+    game.hasHint = false;
+    wrappedHint[0] = '\0';
 
     SetMessage("Find the hidden key! Press H for a hint.", 4.0f);
 }
@@ -89,7 +173,9 @@ static void UpdatePlaying(void)
     // Hint: only if one is left and the previous one isn't still showing.
     if (IsKeyPressed(KEY_H) && game.hintsLeft > 0 && game.hintTimer <= 0)
     {
-        game.hintText = hintTexts[MAX_HINTS - game.hintsLeft];
+        int hintIndex = MAX_HINTS - game.hintsLeft;
+        hintWrap(hintTexts[hintIndex], wrappedHint, sizeof(wrappedHint), SCREEN_W - 120, HINT_FONT_SIZE);
+        game.hasHint = true;
         game.hintsLeft--;
         game.hintTimer = HINT_DURATION;
     }
@@ -159,14 +245,110 @@ int game2Update(void)
     return G_RUNNING;
 }
 
+static void DrawWrappedHint(const char *text, int centerY, int fontSize)
+{
+    const int lineSpacing = fontSize + 6;
+    const int maxLines = 8;
+    char lines[8][128];
+    int lineCount = 0;
+    int start = 0;
+
+    for (int i = 0;; i++)
+    {
+        if (text[i] == '\n' || text[i] == '\0')
+        {
+            int len = i - start;
+            if (len >= 128)
+                len = 127;
+            memcpy(lines[lineCount], text + start, (size_t)len);
+            lines[lineCount][len] = '\0';
+            lineCount++;
+
+            if (text[i] == '\0' || lineCount >= maxLines)
+                break;
+            start = i + 1;
+        }
+    }
+
+    int maxLineW = 0;
+    for (int i = 0; i < lineCount; i++)
+    {
+        int w = MeasureText(lines[i], fontSize);
+        if (w > maxLineW)
+            maxLineW = w;
+    }
+
+    int totalH = lineCount * lineSpacing - 6;
+    int boxX = (SCREEN_W - maxLineW) / 2 - 20;
+    int boxY = centerY - totalH / 2 - 12;
+    int boxW = maxLineW + 40;
+    int boxH = totalH + 24;
+
+    DrawRectangle(boxX, boxY, boxW, boxH, (Color){0, 0, 0, 185});
+
+    for (int i = 0; i < lineCount; i++)
+    {
+        int w = MeasureText(lines[i], fontSize);
+        int x = (SCREEN_W - w) / 2;
+        int y = boxY + 12 + i * lineSpacing;
+        DrawText(lines[i], x, y, fontSize, ORANGE);
+    }
+}
+
+static void DrawCheckAtHitbox(Rectangle hb)
+{
+    float boxW = CHECK_BOX_SIZE;
+    float boxH = CHECK_BOX_SIZE;
+
+    if (boxW > SCREEN_W)
+        boxW = (float)SCREEN_W;
+    if (boxH > SCREEN_H)
+        boxH = (float)SCREEN_H;
+
+    float x = hb.x;
+    float y = hb.y;
+
+    if (x < 0.0f)
+        x = 0.0f;
+    if (y < 0.0f)
+        y = 0.0f;
+    if (x + boxW > SCREEN_W)
+        x = (float)SCREEN_W - boxW;
+    if (y + boxH > SCREEN_H)
+        y = (float)SCREEN_H - boxH;
+
+    if (G2_CHECK.id != 0)
+    {
+        Rectangle src = {0.0f, 0.0f, (float)G2_CHECK.width, (float)G2_CHECK.height};
+        Rectangle dst = {x, y, boxW, boxH};
+        DrawTexturePro(G2_CHECK, src, dst, (Vector2){0.0f, 0.0f}, 0.0f, WHITE);
+    }
+    else
+    {
+        DrawRectangleLinesEx((Rectangle){x, y, boxW, boxH}, 2.0f, GREEN);
+    }
+}
+
 void game2Draw(void)
 {
-    ClearBackground(BLUE);
+    if (G2_BG.id != 0)
+    {
+        Rectangle src = {0, 0, (float)G2_BG.width, (float)G2_BG.height};
+        Rectangle dst = {0, 0, (float)SCREEN_W, (float)SCREEN_H};
+        DrawTexturePro(G2_BG, src, dst, (Vector2){0, 0}, 0.0f, WHITE);
+    }
+    else
+    {
+        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, BG);
+    }
 
-    // Hitboxes (gray until found). Placeholder look until the artwork exists.
+    // Draw check mark at found hitbox positions using a uniform check box size
     for (int i = 0; i < HITBOX_COUNT; i++)
     {
-        DrawRectangleRec(game.hitbox[i], game.active[i] ? WHITE : GRAY);
+        if (game.active[i])
+        {
+            DrawCheckAtHitbox(game.hitbox[i]);
+        }
     }
 
     // HUD
@@ -182,14 +364,9 @@ void game2Draw(void)
     }
 
     // Hint text in the middle of the screen
-    if (gameState == GAME2_PLAYING && game.hintTimer > 0 && game.hintText != NULL)
+    if (gameState == GAME2_PLAYING && game.hintTimer > 0 && game.hasHint)
     {
-        int w = MeasureText(game.hintText, 28);
-        int x = (SCREEN_W - w) / 2;
-        int y = SCREEN_H / 2 - 14;
-
-        DrawRectangle(x - 20, y - 12, w + 40, 52, (Color){0, 0, 0, 170});
-        DrawText(game.hintText, x, y, 28, ORANGE);
+        DrawWrappedHint(wrappedHint, SCREEN_H / 2, HINT_FONT_SIZE);
     }
 
     // Win screen
@@ -215,4 +392,9 @@ void game2Draw(void)
         DrawText(title, (SCREEN_W - MeasureText(title, 40)) / 2, 300, 40, RED);
         DrawText(sub, (SCREEN_W - MeasureText(sub, 22)) / 2, 360, 22, RAYWHITE);
     }
+}
+
+void game2Unload(void)
+{
+    G2Unload();
 }
