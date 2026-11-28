@@ -1,119 +1,648 @@
 #include "menu.h"
 #include "raylib.h"
 #include "common.h"
+#include <math.h>
+#include <stddef.h>
 
-// MENU SETTINGS
+// SCREEN SETTINGS
 #define SCREEN_WIDTH 800
 #define SCREEN_HEIGHT 720
 
-#define BUTTON_WIDTH 200
-#define BUTTON_HEIGHT 80
-#define BUTTON_SPACING 15
-#define BUTTON_START_Y 300
-#define BUTTON_X ((SCREEN_WIDTH - BUTTON_WIDTH) / 2)
+// BUTTON SETTINGS
+#define BUTTON_WIDTH 240
+#define BUTTON_HEIGHT 65
 
-#define TITLE_TEXT "MAIN MENU"
-#define TITLE_FONT_SIZE 64
-#define TITLE_Y 100
+#define START_Y 390
+#define QUIT_Y 475
 
-#define BUTTON_FONT_SIZE 22
+// TITLE SETTINGS
+#define TITLE_TEXT "ROOM 404"
+#define TITLE_FONT_SIZE 75
+#define TITLE_Y 235
 
-// MENU STATE (private to this file)
-static Rectangle startButton = {BUTTON_X, BUTTON_START_Y, BUTTON_WIDTH, BUTTON_HEIGHT};
-static Rectangle quitButton = {BUTTON_X, BUTTON_START_Y + (BUTTON_HEIGHT + BUTTON_SPACING), BUTTON_WIDTH, BUTTON_HEIGHT};
+// COLORS
+#define MENU_WHITE (Color){225, 220, 210, 255}
+#define MENU_GRAY (Color){145, 140, 130, 255}
+#define MENU_DARK (Color){10, 9, 8, 255}
+#define MENU_BORDER (Color){180, 170, 155, 255}
+
+// BUTTON POSITIONS
+static Rectangle startButton = {
+    (SCREEN_WIDTH - BUTTON_WIDTH) / 2,
+    START_Y,
+    BUTTON_WIDTH,
+    BUTTON_HEIGHT};
+
+static Rectangle quitButton = {
+    (SCREEN_WIDTH - BUTTON_WIDTH) / 2,
+    QUIT_Y,
+    BUTTON_WIDTH,
+    BUTTON_HEIGHT};
+
+// MENU VARIABLES
+static Texture2D background = {0};
+static Font titleFont = {0};
+static bool customTitleFontLoaded = false;
+
+static Font subtitleFont = {0};
+static bool subtitleFontLoaded = false;
 
 static Vector2 mousePoint;
-static Texture2D menuTexture;
-static bool hoveringStart;
-static bool hoveringQuit;
-static bool shouldQuit;
+static bool hoveringStart = false;
+static bool hoveringQuit = false;
+
+// TITLE GLITCH VARIABLES
+static float glitchTimer = 0.0f;
+static float glitchDuration = 0.0f;
+static bool glitchActive = false;
+
+// ---------------- SETUP ----------------
 
 void menuSetup(void)
 {
-    // Free the old texture first, in case the menu is entered more than once.
-    if (menuTexture.id != 0)
+    // LOAD BACKGROUND
+    background = LoadTexture("assets/bg/G2/G2 SHOT3.png");
+
+    if (background.id == 0)
     {
-        UnloadTexture(menuTexture);
-        menuTexture = (Texture2D){0};
+        TraceLog(LOG_ERROR, "FAILED TO LOAD MENU IMAGE");
+    }
+    else
+    {
+        TraceLog(LOG_INFO, "MENU IMAGE LOADED SUCCESSFULLY");
     }
 
-    menuTexture = LoadTexture("assets/bg/G2/G2 SHOT3.png");
-
-    if (menuTexture.id == 0)
+    // LOAD CUSTOM TITLE FONT
+    if (FileExists("assets/fonts/font.otf"))
     {
-        TraceLog(LOG_ERROR, "FAILED TO LOAD MENU IMAGE: assets/bg/SHOT 2.png");
+        titleFont = LoadFontEx(
+            "assets/fonts/font.otf",
+            100,
+            NULL,
+            0);
+
+        if (titleFont.texture.id != 0)
+        {
+            customTitleFontLoaded = true;
+            TraceLog(LOG_INFO, "CUSTOM TITLE FONT LOADED");
+        }
+        else
+        {
+            titleFont = GetFontDefault();
+            customTitleFontLoaded = false;
+            TraceLog(LOG_WARNING, "CUSTOM FONT FAILED. USING DEFAULT FONT");
+        }
+    }
+    else
+    {
+        titleFont = GetFontDefault();
+        customTitleFontLoaded = false;
+
+        TraceLog(
+            LOG_WARNING,
+            "ROOM404.ttf NOT FOUND. USING DEFAULT FONT");
     }
 
-    mousePoint = (Vector2){0, 0};
-    hoveringStart = false;
-    hoveringQuit = false;
-    shouldQuit = false;
+    // LOAD SUBTITLE FONT
+    subtitleFont = LoadFontEx(
+        "assets/fonts/subtitle.ttf",
+        32,
+        NULL,
+        0);
+
+    if (subtitleFont.texture.id != 0)
+    {
+        subtitleFontLoaded = true;
+        TraceLog(LOG_INFO, "SUBTITLE FONT LOADED");
+    }
+    else
+    {
+        subtitleFont = GetFontDefault();
+        subtitleFontLoaded = false;
+        TraceLog(LOG_WARNING, "SUBTITLE FONT FAILED. USING DEFAULT FONT");
+    }
+
+    // RESET GLITCH
+    glitchTimer = 0.0f;
+    glitchDuration = 0.0f;
+    glitchActive = false;
 }
 
-// ---------------- Update (input and state changes only) ----------------
+// ---------------- UPDATE ----------------
+
 int menuUpdate(void)
 {
     mousePoint = GetMousePosition();
-    hoveringStart = CheckCollisionPointRec(mousePoint, startButton);
-    hoveringQuit = CheckCollisionPointRec(mousePoint, quitButton);
 
-    if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON))
+    hoveringStart =
+        CheckCollisionPointRec(mousePoint, startButton);
+
+    hoveringQuit =
+        CheckCollisionPointRec(mousePoint, quitButton);
+
+    // START BUTTON
+    if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON) && hoveringStart)
     {
-        if (hoveringStart)
-            return G_FINISHED; // main.c moves on to the intro dialogue
+        return G_FINISHED;
+    }
 
-        if (hoveringQuit)
-            shouldQuit = true; // main.c reads this through menuShouldQuit()
+    // QUIT BUTTON
+    if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON) && hoveringQuit)
+    {
+        return G_FINISHED;
+    }
+
+    // ESC KEY TO QUIT
+    if (IsKeyPressed(KEY_ESCAPE))
+    {
+        return G_FINISHED;
     }
 
     return G_RUNNING;
 }
+// ---------------- BLOOD STAIN EFFECT ----------------
 
-// Draws one button with its label centered inside it.
-static void DrawMenuButton(Rectangle button, const char *label, bool hovered)
+static void DrawBloodStain(float x, float y, float scale)
 {
-    DrawRectangleRec(button, hovered ? WHITE : BLACK);
+    Color driedBlood = (Color){95, 8, 13, 170};
+    Color darkBlood = (Color){55, 3, 8, 190};
 
-    int textWidth = MeasureText(label, BUTTON_FONT_SIZE);
+    // Main stain
+    DrawEllipse(
+        (int)x,
+        (int)y,
+        7 * scale,
+        3 * scale,
+        driedBlood);
+
+    // Small splatters
+    DrawCircle(
+        (int)(x - 9 * scale),
+        (int)(y - 4 * scale),
+        2 * scale,
+        darkBlood);
+
+    DrawCircle(
+        (int)(x + 10 * scale),
+        (int)(y + 3 * scale),
+        2 * scale,
+        driedBlood);
+
+    DrawCircle(
+        (int)(x + 4 * scale),
+        (int)(y - 7 * scale),
+        1.5f * scale,
+        darkBlood);
+
+    // Small downward drip
+    DrawLineEx(
+        (Vector2){x, y + 2 * scale},
+        (Vector2){x + 1 * scale, y + 10 * scale},
+        2 * scale,
+        darkBlood);
+}
+
+// ---------------- DRAW BUTTON ----------------
+
+static void DrawMenuButton(
+    Rectangle button,
+    const char *text,
+    bool hovering)
+{
+    // WORN METAL COLORS - NO BLOOD
+    Color panel = hovering
+                      ? (Color){205, 197, 177, 255}
+                      : (Color){155, 148, 132, 245};
+
+    Color border = hovering
+                       ? (Color){235, 226, 205, 255}
+                       : (Color){95, 88, 76, 255};
+
+    Color textColor = (Color){35, 30, 26, 255};
+
+    // MAIN METAL PANEL
+    DrawRectangleRec(button, panel);
+
+    // OUTER BORDER
+    DrawRectangleLinesEx(
+        button,
+        2.0f,
+        border);
+
+    // INNER BORDER
+    DrawRectangleLinesEx(
+        (Rectangle){
+            button.x + 5,
+            button.y + 5,
+            button.width - 10,
+            button.height - 10},
+        1.0f,
+        (Color){90, 82, 70, 180});
+
+    // DECORATIVE METAL CORNERS
+    DrawRectangle(
+        (int)button.x + 7,
+        (int)button.y + 7,
+        7, 3,
+        border);
+
+    DrawRectangle(
+        (int)(button.x + button.width - 14),
+        (int)button.y + 7,
+        7, 3,
+        border);
+
+    DrawRectangle(
+        (int)button.x + 7,
+        (int)(button.y + button.height - 10),
+        7, 3,
+        border);
+
+    DrawRectangle(
+        (int)(button.x + button.width - 14),
+        (int)(button.y + button.height - 10),
+        7, 3,
+        border);
+
+    // SUBTLE SCRATCHES
+    DrawLine(
+        (int)button.x + 18,
+        (int)button.y + 16,
+        (int)button.x + 55,
+        (int)button.y + 16,
+        (Color){100, 92, 78, 100});
+
+    DrawLine(
+        (int)(button.x + button.width - 65),
+        (int)(button.y + button.height - 15),
+        (int)(button.x + button.width - 20),
+        (int)(button.y + button.height - 15),
+        (Color){100, 92, 78, 100});
+
+    // ---------------- SUBTLE BLOOD STAINS ----------------
+
+    // Small dried blood stain on the left
+    DrawEllipse(
+        (int)(button.x + 35),
+        (int)(button.y + 22),
+        5,
+        2,
+        (Color){85, 8, 12, 150});
+
+    DrawCircle(
+        (int)(button.x + 42),
+        (int)(button.y + 25),
+        2,
+        (Color){65, 5, 8, 170});
+
+    // Small stain on the right
+    DrawEllipse(
+        (int)(button.x + button.width - 35),
+        (int)(button.y + 43),
+        4,
+        2,
+        (Color){90, 10, 15, 140});
+
+    // Tiny downward drip
+    DrawLineEx(
+        (Vector2){
+            button.x + button.width - 35,
+            button.y + 44},
+        (Vector2){
+            button.x + button.width - 34,
+            button.y + 49},
+        1.5f,
+        (Color){75, 5, 10, 160});
+
+    // CENTERED BUTTON TEXT
+    int textWidth = MeasureText(text, 27);
 
     DrawText(
-        label,
+        text,
         (int)(button.x + (button.width - textWidth) / 2),
-        (int)(button.y + (button.height - BUTTON_FONT_SIZE) / 2),
-        BUTTON_FONT_SIZE,
-        hovered ? GRAY : WHITE);
+        (int)(button.y + (button.height - 27) / 2),
+        27,
+        textColor);
+
+    // HOVER INDICATOR
+    if (hovering)
+    {
+        DrawText(
+            ">",
+            (int)button.x + 18,
+            (int)button.y + 19,
+            25,
+            textColor);
+    }
 }
 
-// ---------------- Draw (drawing only, no state changes) ----------------
+// ---------------- DRAW MENU ----------------
+
 void menuDraw(void)
 {
-    // Background image (skipped if it failed to load)
-    if (menuTexture.id != 0)
-    {
-        Rectangle source = {0.0f, 0.0f, (float)menuTexture.width, (float)menuTexture.height};
-        Rectangle dest = {0.0f, 0.0f, (float)SCREEN_WIDTH, (float)SCREEN_HEIGHT};
+    double time = GetTime();
 
-        DrawTexturePro(menuTexture, source, dest, (Vector2){0, 0}, 0.0f, WHITE);
+    // SUBTLE CAMERA MOVEMENT
+    float cameraX = sinf((float)time * 0.7f) * 1.5f;
+    float cameraY = cosf((float)time * 0.5f) * 1.0f;
+
+    // BACKGROUND
+    if (background.id != 0)
+    {
+        Rectangle source = {
+            0, 0,
+            (float)background.width,
+            (float)background.height};
+
+        Rectangle dest = {
+            cameraX,
+            cameraY,
+            SCREEN_WIDTH,
+            SCREEN_HEIGHT};
+
+        DrawTexturePro(
+            background,
+            source,
+            dest,
+            (Vector2){0, 0},
+            0.0f,
+            WHITE);
+    }
+    else
+    {
+        ClearBackground(MENU_DARK);
     }
 
-    // Title, centered
-    int titleWidth = MeasureText(TITLE_TEXT, TITLE_FONT_SIZE);
-    DrawText(TITLE_TEXT, (SCREEN_WIDTH - titleWidth) / 2, TITLE_Y, TITLE_FONT_SIZE, BLACK);
+    // DARK OVERLAY
+    DrawRectangle(
+        0, 0,
+        SCREEN_WIDTH,
+        SCREEN_HEIGHT,
+        (Color){0, 0, 0, 115});
 
-    DrawMenuButton(startButton, "START", hoveringStart);
-    DrawMenuButton(quitButton, "QUIT", hoveringQuit);
+    // BACKGROUND BLOOD STAINS
+    DrawBloodStain(115, 180, 1.0f);
+    DrawBloodStain(690, 150, 0.8f);
+    DrawBloodStain(75, 535, 0.7f);
+    DrawBloodStain(720, 570, 1.0f);
+    DrawBloodStain(400, 110, 0.5f);
+
+    // SUBTLE FLICKERING LIGHT
+    float flicker = sinf((float)time * 8.0f);
+
+    if (flicker > 0.85f)
+    {
+        DrawRectangle(
+            0, 0,
+            SCREEN_WIDTH,
+            SCREEN_HEIGHT,
+            (Color){255, 255, 255, 8});
+    }
+
+    // VHS SCANLINES
+    for (int y = 0; y < SCREEN_HEIGHT; y += 4)
+    {
+        DrawLine(
+            0, y,
+            SCREEN_WIDTH, y,
+            (Color){0, 0, 0, 35});
+    }
+
+    // TOP CAMERA INDICATOR
+    DrawText(
+        "PLAY  >",
+        30, 25,
+        20,
+        MENU_WHITE);
+
+    DrawCircle(
+        755, 35,
+        5,
+        (Color){180, 50, 40, 220});
+
+    // CAMERA FRAME CORNERS
+    Color frameColor = (Color){190, 185, 170, 150};
+
+    DrawLineEx((Vector2){20, 20}, (Vector2){80, 20}, 2, frameColor);
+    DrawLineEx((Vector2){20, 20}, (Vector2){20, 80}, 2, frameColor);
+
+    DrawLineEx((Vector2){780, 20}, (Vector2){720, 20}, 2, frameColor);
+    DrawLineEx((Vector2){780, 20}, (Vector2){780, 80}, 2, frameColor);
+
+    DrawLineEx((Vector2){20, 700}, (Vector2){80, 700}, 2, frameColor);
+    DrawLineEx((Vector2){20, 700}, (Vector2){20, 640}, 2, frameColor);
+
+    DrawLineEx((Vector2){780, 700}, (Vector2){720, 700}, 2, frameColor);
+    DrawLineEx((Vector2){780, 700}, (Vector2){780, 640}, 2, frameColor);
+
+    // ---------------- TITLE GLITCH EFFECT ----------------
+
+    // RANDOM GLITCH TIMING
+    glitchTimer -= GetFrameTime();
+
+    if (glitchTimer <= 0.0f)
+    {
+        if (GetRandomValue(0, 100) < 30)
+        {
+            glitchActive = true;
+            glitchDuration = GetRandomValue(4, 10) / 100.0f;
+        }
+        else
+        {
+            glitchActive = false;
+        }
+
+        glitchTimer = GetRandomValue(10, 50) / 100.0f;
+    }
+
+    if (glitchActive)
+    {
+        glitchDuration -= GetFrameTime();
+
+        if (glitchDuration <= 0.0f)
+        {
+            glitchActive = false;
+        }
+    }
+
+    // TITLE DIMENSIONS
+    Vector2 titleSize = MeasureTextEx(
+        titleFont,
+        TITLE_TEXT,
+        TITLE_FONT_SIZE,
+        1);
+
+    int titleWidth = (int)titleSize.x;
+
+    int titleX = (SCREEN_WIDTH - titleWidth) / 2;
+    int titleY = TITLE_Y;
+
+    // GLITCH DISPLACEMENT
+    int glitchX = 0;
+    int glitchY = 0;
+
+    if (glitchActive)
+    {
+        glitchX = GetRandomValue(-8, 8);
+        glitchY = GetRandomValue(-3, 3);
+
+        // RED GHOST TEXT
+        DrawTextEx(
+            titleFont,
+            TITLE_TEXT,
+            (Vector2){
+                titleX + glitchX - 4,
+                titleY + glitchY},
+            TITLE_FONT_SIZE,
+            1,
+            (Color){220, 20, 35, 180});
+
+        // CYAN GHOST TEXT
+        DrawTextEx(
+            titleFont,
+            TITLE_TEXT,
+            (Vector2){
+                titleX + glitchX + 4,
+                titleY - glitchY},
+            TITLE_FONT_SIZE,
+            1,
+            (Color){30, 190, 210, 150});
+
+        // RANDOM HORIZONTAL GLITCH BARS
+        for (int i = 0; i < 3; i++)
+        {
+            int barY = titleY + GetRandomValue(
+                                    5,
+                                    TITLE_FONT_SIZE - 5);
+
+            int barX = titleX + GetRandomValue(-20, 20);
+
+            int barWidth = GetRandomValue(
+                30,
+                titleWidth / 2);
+
+            DrawRectangle(
+                barX,
+                barY,
+                barWidth,
+                GetRandomValue(2, 5),
+                (Color){220, 220, 220, 100});
+        }
+    }
+
+    // TITLE SHADOW
+    DrawTextEx(
+        titleFont,
+        TITLE_TEXT,
+        (Vector2){
+            titleX + 3,
+            titleY + 4},
+        TITLE_FONT_SIZE,
+        1,
+        (Color){0, 0, 0, 220});
+
+    // MAIN TITLE
+    DrawTextEx(
+        titleFont,
+        TITLE_TEXT,
+        (Vector2){
+            titleX + glitchX,
+            titleY + glitchY},
+        TITLE_FONT_SIZE,
+        1,
+        MENU_WHITE);
+
+    // TITLE BLOOD STAINS
+    DrawBloodStain(titleX + 25, titleY + 12, 0.45f);
+    DrawBloodStain(titleX + titleWidth - 20, titleY + 55, 0.5f);
+
+    // OCCASIONAL TITLE FLICKER
+    if (glitchActive && GetRandomValue(0, 10) > 7)
+    {
+        DrawRectangle(
+            titleX,
+            titleY,
+            titleWidth,
+            TITLE_FONT_SIZE,
+            (Color){0, 0, 0, 70});
+    }
+
+    // ---------------- TITLE UNDERLINE ----------------
+
+    DrawLineEx(
+        (Vector2){230, 325},
+        (Vector2){570, 325},
+        2,
+        MENU_GRAY);
+
+    // SUBTITLE
+    const char *subtitle = "Missing fragments of the pass.";
+
+    float subtitleSize = 24.0f;
+    float subtitleSpacing = 2.0f;
+
+    Vector2 subtitleMeasure = MeasureTextEx(
+        subtitleFont,
+        subtitle,
+        subtitleSize,
+        subtitleSpacing);
+
+    float subtitleX = (SCREEN_WIDTH - subtitleMeasure.x) / 2.0f;
+    float subtitleY = 345;
+
+    DrawTextEx(
+        subtitleFont,
+        subtitle,
+        (Vector2){subtitleX, subtitleY},
+        subtitleSize,
+        subtitleSpacing,
+        (Color){214, 200, 176, 255});
+    // ---------------- BUTTONS ----------------
+
+    DrawMenuButton(
+        startButton,
+        "START",
+        hoveringStart);
+
+    DrawMenuButton(
+        quitButton,
+        "QUIT",
+        hoveringQuit);
+
+    // ---------------- BOTTOM CAMERA TIMESTAMP ----------------
+
+    DrawText(
+        "REC  //  ROOM 404",
+        30, 665,
+        16,
+        MENU_GRAY);
+
+    DrawText(
+        "CAM 01",
+        690, 665,
+        16,
+        MENU_GRAY);
 }
+
+// ---------------- UNLOAD ----------------
 
 void menuUnload(void)
 {
-    if (menuTexture.id != 0)
+    if (background.id != 0)
     {
-        UnloadTexture(menuTexture);
-        menuTexture = (Texture2D){0};
+        UnloadTexture(background);
+        background = (Texture2D){0};
     }
-}
 
-bool menuShouldQuit(void)
-{
-    return shouldQuit;
+    if (customTitleFontLoaded)
+    {
+        UnloadFont(titleFont);
+        titleFont = (Font){0};
+        customTitleFontLoaded = false;
+    }
+
+    if (subtitleFontLoaded)
+    {
+        UnloadFont(subtitleFont);
+    }
 }
