@@ -4,6 +4,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <stdio.h>
+#include <stdbool.h>
 
 #ifndef SCREEN_WIDTH
 #define SCREEN_WIDTH 800
@@ -19,6 +20,13 @@
 static const Color BG = {14, 11, 17, 255};
 static const Color PANEL = {31, 24, 34, 255};
 static Texture2D G3_BG = {0};
+
+// BACKGROUND MUSIC & SFX
+static Music game3Music = {0};
+static bool game3MusicLoaded = false;
+
+static Sound typeSfx = {0};
+static bool typeSfxLoaded = false;
 
 static char input[sizeof(ANSWER)] = "";
 static int inputLen = 0;
@@ -58,10 +66,63 @@ void G3Unload(void)
         UnloadTexture(G3_BG);
         G3_BG = (Texture2D){0};
     }
+
+    if (typeSfxLoaded)
+    {
+        UnloadSound(typeSfx);
+        typeSfx = (Sound){0};
+        typeSfxLoaded = false;
+    }
+
+    if (game3MusicLoaded)
+    {
+        StopMusicStream(game3Music);
+        UnloadMusicStream(game3Music);
+        game3Music = (Music){0};
+        game3MusicLoaded = false;
+    }
 }
 
 void game3Setup(void)
 {
+    if (!IsAudioDeviceReady())
+        InitAudioDevice();
+
+    if (!typeSfxLoaded)
+    {
+        typeSfx = LoadSound("assets/SFX/TYPE.wav");
+        if (typeSfx.frameCount == 0)
+        {
+            TraceLog(LOG_ERROR, "GAME3: FAILED TO LOAD SFX: assets/SFX/TYPE.wav");
+        }
+        else
+        {
+            SetSoundVolume(typeSfx, 0.8f);
+            typeSfxLoaded = true;
+        }
+    }
+
+    if (!game3MusicLoaded)
+    {
+        game3Music = LoadMusicStream("assets/music/GAME3.mp3");
+        if (game3Music.stream.buffer == NULL)
+        {
+            TraceLog(LOG_ERROR, "GAME3: FAILED TO LOAD MUSIC: assets/music/GAME3.mp3");
+        }
+        else
+        {
+            game3Music.looping = true;
+            SetMusicVolume(game3Music, 0.8f);
+            game3MusicLoaded = true;
+            PlayMusicStream(game3Music);
+        }
+    }
+    else if (game3Music.stream.buffer != NULL)
+    {
+        game3Music.looping = true;
+        PlayMusicStream(game3Music);
+    }
+
     /* Reset state so the puzzle can be replayed. */
     input[0] = '\0';
     inputLen = 0;
@@ -76,6 +137,11 @@ void game3Setup(void)
 
 int game3Update(void)
 {
+    if (game3MusicLoaded && game3Music.stream.buffer != NULL)
+    {
+        UpdateMusicStream(game3Music);
+    }
+
     const int answerLen = (int)strlen(ANSWER);
     float dt = GetFrameTime();
 
@@ -103,6 +169,8 @@ int game3Update(void)
                 input[inputLen++] = (char)toupper(key);
                 input[inputLen] = '\0';
                 showWrong = false;
+                if (typeSfxLoaded && typeSfx.frameCount > 0)
+                    PlaySound(typeSfx);
             }
             key = GetCharPressed();
         }
@@ -110,6 +178,8 @@ int game3Update(void)
         {
             input[--inputLen] = '\0';
             showWrong = false;
+            if (typeSfxLoaded && typeSfx.frameCount > 0)
+                PlaySound(typeSfx);
         }
         if (IsKeyPressed(KEY_ENTER) && inputLen == answerLen)
         {

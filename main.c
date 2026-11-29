@@ -5,6 +5,7 @@
 #include "game1.h"
 #include "game2.h"
 #include "game3.h"
+#include <stdbool.h>
 
 #define SCREEN_W 800
 #define SCREEN_H 720
@@ -30,6 +31,7 @@ typedef enum
 } GameState;
 
 static GameState currentState = STATE_MENU;
+static bool exitGame = false;
 
 // ---------------------------------------------------------------
 // ChangeState: the ONE place where the channel changes.
@@ -86,7 +88,7 @@ int main(void)
     // The window must exist BEFORE any Setup (textures, MeasureText).
     ChangeState(STATE_MENU);
 
-    while (!WindowShouldClose())
+    while (!WindowShouldClose() && !exitGame)
     {
         // ---------- TEST SHORTCUTS: jump straight to a state ----------
         if (IsKeyPressed(KEY_F1))
@@ -115,7 +117,17 @@ int main(void)
         {
         case STATE_MENU:
             if (menuUpdate() == G_FINISHED)
-                ChangeState(STATE_DIALOGUE_1);
+            {
+                if (menuShouldQuit())
+                {
+                    exitGame = true;
+                }
+                else
+                {
+                    menuUnload();
+                    ChangeState(STATE_DIALOGUE_1);
+                }
+            }
             break;
 
         case STATE_DIALOGUE_1:
@@ -139,7 +151,10 @@ int main(void)
 
         case STATE_GAME2:
             if (game2Update() == G_FINISHED)
+            {
+                game2Unload();
                 ChangeState(STATE_DIALOGUE_3);
+            }
             break;
 
         case STATE_DIALOGUE_3:
@@ -206,7 +221,7 @@ int main(void)
 
         case STATE_END:
         {
-            const char *title = "TEST COMPLETE";
+            const char *title = "Thank you for playing!";
             const char *sub = "Click to return to the menu";
 
             DrawText(title, (SCREEN_W - MeasureText(title, 48)) / 2, 300, 48, RAYWHITE);

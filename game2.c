@@ -46,6 +46,16 @@ static Game game;
 static Game2State gameState = GAME2_PLAYING;
 static char wrappedHint[256] = "";
 
+// BACKGROUND MUSIC & SFX
+static Music game2Music = {0};
+static bool game2MusicLoaded = false;
+
+static Sound correctSfx = {0};
+static bool correctSfxLoaded = false;
+
+static Sound wrongSfx = {0};
+static bool wrongSfxLoaded = false;
+
 // One text per hint. Edit these later.
 static const char *hintTexts[MAX_HINTS] = {
     "HINT 1: Where lines of logic breathe life into endless possibilities.",
@@ -131,10 +141,84 @@ void G2Unload(void)
         UnloadTexture(G2_CHECK);
         G2_CHECK = (Texture2D){0};
     }
+
+    if (correctSfxLoaded)
+    {
+        UnloadSound(correctSfx);
+        correctSfx = (Sound){0};
+        correctSfxLoaded = false;
+    }
+
+    if (wrongSfxLoaded)
+    {
+        UnloadSound(wrongSfx);
+        wrongSfx = (Sound){0};
+        wrongSfxLoaded = false;
+    }
+
+    if (game2MusicLoaded)
+    {
+        StopMusicStream(game2Music);
+        UnloadMusicStream(game2Music);
+        game2Music = (Music){0};
+        game2MusicLoaded = false;
+    }
 }
 
 void game2Setup(void)
 {
+    if (!IsAudioDeviceReady())
+        InitAudioDevice();
+
+    if (!correctSfxLoaded)
+    {
+        correctSfx = LoadSound("assets/SFX/CORRECT.wav");
+        if (correctSfx.frameCount == 0)
+        {
+            TraceLog(LOG_ERROR, "GAME2: FAILED TO LOAD SFX: assets/SFX/CORRECT.wav");
+        }
+        else
+        {
+            SetSoundVolume(correctSfx, 0.8f);
+            correctSfxLoaded = true;
+        }
+    }
+
+    if (!wrongSfxLoaded)
+    {
+        wrongSfx = LoadSound("assets/SFX/WRONG.wav");
+        if (wrongSfx.frameCount == 0)
+        {
+            TraceLog(LOG_ERROR, "GAME2: FAILED TO LOAD SFX: assets/SFX/WRONG.wav");
+        }
+        else
+        {
+            SetSoundVolume(wrongSfx, 0.8f);
+            wrongSfxLoaded = true;
+        }
+    }
+
+    if (!game2MusicLoaded)
+    {
+        game2Music = LoadMusicStream("assets/music/GAME2.mp3");
+        if (game2Music.stream.buffer == NULL)
+        {
+            TraceLog(LOG_ERROR, "GAME2: FAILED TO LOAD MUSIC: assets/music/GAME2.mp3");
+        }
+        else
+        {
+            game2Music.looping = true;
+            SetMusicVolume(game2Music, 0.8f);
+            game2MusicLoaded = true;
+            PlayMusicStream(game2Music);
+        }
+    }
+    else if (game2Music.stream.buffer != NULL)
+    {
+        game2Music.looping = true;
+        PlayMusicStream(game2Music);
+    }
+
     g2Load();
 
     gameState = GAME2_PLAYING;
@@ -203,11 +287,17 @@ static void UpdatePlaying(void)
 
     if (hitSomething)
     {
+        if (correctSfxLoaded && correctSfx.frameCount > 0)
+            PlaySound(correctSfx);
+
         if (game.found_count >= HITBOX_COUNT)
             gameState = GAME2_WON;
     }
     else
     {
+        if (wrongSfxLoaded && wrongSfx.frameCount > 0)
+            PlaySound(wrongSfx);
+
         game.lives--;
 
         if (game.lives <= 0)
@@ -225,6 +315,11 @@ static void UpdatePlaying(void)
 // Returns G_FINISHED only when the player has won AND clicked to continue.
 int game2Update(void)
 {
+    if (game2MusicLoaded && game2Music.stream.buffer != NULL)
+    {
+        UpdateMusicStream(game2Music);
+    }
+
     switch (gameState)
     {
     case GAME2_PLAYING:

@@ -3,6 +3,7 @@
 #include "common.h"
 #include <math.h>
 #include <stddef.h>
+#include <stdbool.h>
 
 // SCREEN SETTINGS
 #define SCREEN_WIDTH 800
@@ -47,6 +48,18 @@ static bool customTitleFontLoaded = false;
 static Font subtitleFont = {0};
 static bool subtitleFontLoaded = false;
 
+// BACKGROUND MUSIC & SFX
+static Music menuMusic = {0};
+static bool menuMusicLoaded = false;
+
+static Sound clickedSfx = {0};
+static bool clickedSfxLoaded = false;
+
+static bool quitRequested = false;
+static bool pendingAction = false;
+static bool pendingQuit = false;
+static float actionTimer = 0.0f;
+
 static Vector2 mousePoint;
 static bool hoveringStart = false;
 static bool hoveringQuit = false;
@@ -60,6 +73,44 @@ static bool glitchActive = false;
 
 void menuSetup(void)
 {
+    if (!IsAudioDeviceReady())
+        InitAudioDevice();
+
+    if (!clickedSfxLoaded)
+    {
+        clickedSfx = LoadSound("assets/SFX/CLICKED.wav");
+        if (clickedSfx.frameCount == 0)
+        {
+            TraceLog(LOG_ERROR, "MENU: FAILED TO LOAD SFX: assets/SFX/CLICKED.wav");
+        }
+        else
+        {
+            SetSoundVolume(clickedSfx, 1.0f);
+            clickedSfxLoaded = true;
+        }
+    }
+
+    if (!menuMusicLoaded)
+    {
+        menuMusic = LoadMusicStream("assets/music/ROOM_404.mp3");
+        if (menuMusic.stream.buffer == NULL)
+        {
+            TraceLog(LOG_ERROR, "MENU: FAILED TO LOAD MUSIC: assets/music/ROOM_404.mp3");
+        }
+        else
+        {
+            menuMusic.looping = true;
+            SetMusicVolume(menuMusic, 0.8f);
+            menuMusicLoaded = true;
+            PlayMusicStream(menuMusic);
+        }
+    }
+    else if (menuMusic.stream.buffer != NULL)
+    {
+        menuMusic.looping = true;
+        PlayMusicStream(menuMusic);
+    }
+
     // LOAD BACKGROUND
     background = LoadTexture("assets/bg/G2/G2 SHOT3.png");
 
@@ -122,16 +173,39 @@ void menuSetup(void)
         TraceLog(LOG_WARNING, "SUBTITLE FONT FAILED. USING DEFAULT FONT");
     }
 
-    // RESET GLITCH
+    // RESET GLITCH & ACTION TIMERS
     glitchTimer = 0.0f;
     glitchDuration = 0.0f;
     glitchActive = false;
+
+    quitRequested = false;
+    pendingAction = false;
+    pendingQuit = false;
+    actionTimer = 0.0f;
 }
 
 // ---------------- UPDATE ----------------
 
 int menuUpdate(void)
 {
+    if (menuMusicLoaded && menuMusic.stream.buffer != NULL)
+    {
+        UpdateMusicStream(menuMusic);
+    }
+
+    if (pendingAction)
+    {
+        actionTimer -= GetFrameTime();
+        if (actionTimer <= 0.0f)
+        {
+            pendingAction = false;
+            if (pendingQuit)
+                quitRequested = true;
+            return G_FINISHED;
+        }
+        return G_RUNNING;
+    }
+
     mousePoint = GetMousePosition();
 
     hoveringStart =
@@ -143,23 +217,40 @@ int menuUpdate(void)
     // START BUTTON
     if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON) && hoveringStart)
     {
-        return G_FINISHED;
+        if (clickedSfxLoaded && clickedSfx.frameCount > 0)
+            PlaySound(clickedSfx);
+        pendingQuit = false;
+        pendingAction = true;
+        actionTimer = 0.15f;
+        return G_RUNNING;
     }
 
     // QUIT BUTTON
     if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON) && hoveringQuit)
     {
-        return G_FINISHED;
+        if (clickedSfxLoaded && clickedSfx.frameCount > 0)
+            PlaySound(clickedSfx);
+        pendingQuit = true;
+        pendingAction = true;
+        actionTimer = 0.15f;
+        return G_RUNNING;
     }
 
     // ESC KEY TO QUIT
     if (IsKeyPressed(KEY_ESCAPE))
     {
+        quitRequested = true;
         return G_FINISHED;
     }
 
     return G_RUNNING;
 }
+
+bool menuShouldQuit(void)
+{
+    return quitRequested;
+}
+
 // ---------------- BLOOD STAIN EFFECT ----------------
 
 static void DrawBloodStain(float x, float y, float scale)
@@ -644,5 +735,22 @@ void menuUnload(void)
     if (subtitleFontLoaded)
     {
         UnloadFont(subtitleFont);
+        subtitleFont = (Font){0};
+        subtitleFontLoaded = false;
+    }
+
+    if (clickedSfxLoaded)
+    {
+        UnloadSound(clickedSfx);
+        clickedSfx = (Sound){0};
+        clickedSfxLoaded = false;
+    }
+
+    if (menuMusicLoaded)
+    {
+        StopMusicStream(menuMusic);
+        UnloadMusicStream(menuMusic);
+        menuMusic = (Music){0};
+        menuMusicLoaded = false;
     }
 }

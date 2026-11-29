@@ -11,7 +11,7 @@
 #define DIALOGUE_WRAP_WIDTH 660
 
 // ARR SIZES (backgrounds use BG_COUNT and characters use CHAR_COUNT from the enums below)
-#define MUSIC_ARR 2
+#define MUSIC_ARR 6
 
 // Volumes (0.0 = silent, 1.0 = full). Change the music number and the
 // sound effects automatically stay 20% quieter than it.
@@ -47,7 +47,6 @@
 #define DIALOGUE_DIM_SCALE 0.88f    // size of a character who is NOT talking (1.0 = full size)
 #define DIALOGUE_DIM_BRIGHTNESS 120 // brightness of a character who is NOT talking (0 to 255)
 #define DIALOGUE_FOCUS_SPEED 8.0f   // how fast they grow/shrink and brighten/darken
-#define DIALOGUE_FLIP_RIGHT 1       // 1 = mirror right-side characters so they face Renye, 0 = don't
 
 typedef enum
 {
@@ -144,7 +143,11 @@ typedef enum
 {
     MUSIC_NONE = -1, // nothing playing / "leave the current song alone"
     HOSPITAL_ROOM_MUSIC = 0,
-    ROOM_404_MUSIC
+    ROOM_404_MUSIC,
+    FSCENE,
+    ALLEY,
+    MEMORY1,
+    RESOLUTION
 } MusicIndex;
 
 // Sound effects. NONE must stay first (value 0): a script line that doesn't
@@ -335,6 +338,10 @@ static void dialogueLoadMusic(void)
 
     dialogueMusic[HOSPITAL_ROOM_MUSIC] = dialogueLoadMusicFile("assets/music/HOSPITAL.mp3");
     dialogueMusic[ROOM_404_MUSIC] = dialogueLoadMusicFile("assets/music/ROOM_404.mp3");
+    dialogueMusic[FSCENE] = dialogueLoadMusicFile("assets/music/FIGHT.mp3");
+    dialogueMusic[ALLEY] = dialogueLoadMusicFile("assets/music/ALLEY.mp3");
+    dialogueMusic[MEMORY1] = dialogueLoadMusicFile("assets/music/DOORWAY.mp3");
+    dialogueMusic[RESOLUTION] = dialogueLoadMusicFile("assets/music/RESOLUTION.mp3");
 
     dialogueMusicLoaded = true;
 }
@@ -350,11 +357,19 @@ static MusicIndex dialogueMusicForBackground(bg_Texture bg)
     switch (bg)
     {
     case HOSPITAL_ROOM:
-    case END:
         return HOSPITAL_ROOM_MUSIC;
     case BG_NONE:
     case BLACK_OUT:
         return MUSIC_NONE;
+    case ALLEY_NO_TRUCK:
+    case TRUCK:
+    case ALLEY_W_TRUCK:
+        return ALLEY;
+    case FIGHT:
+    case END_WAY:
+        return MEMORY1;
+    case END:
+        return RESOLUTION;
     default:
         return ROOM_404_MUSIC;
     }
@@ -677,8 +692,6 @@ static void dialogueDrawCharacter(char_Texture which, bool rightSide, float focu
     float y = (float)screenH - drawH + offsetY;
 
     Rectangle src = {0.0f, 0.0f, (float)tex.width, (float)tex.height};
-    if (rightSide && DIALOGUE_FLIP_RIGHT)
-        src.width = -src.width; // a negative width mirrors the picture
 
     Rectangle dst = {x, y, drawW, drawH};
 

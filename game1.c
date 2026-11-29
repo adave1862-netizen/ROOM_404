@@ -3,6 +3,7 @@
 #include "common.h"
 #include <time.h>
 #include <math.h>
+#include <stdbool.h>
 
 // GAME SETTINGS
 #define GRID_SIZE 4
@@ -39,6 +40,16 @@ static int lives = MAX_LIVES;
 int game1ContinueRequested = 0; // public: declared extern in game1.h
 
 static Rectangle button = {250, 430, 300, 65};
+
+// BACKGROUND MUSIC
+static Music game1Music = {0};
+static bool game1MusicLoaded = false;
+
+static Sound pageFlipSfx = {0};
+static bool pageFlipSfxLoaded = false;
+
+static Sound crampleSfx = {0};
+static bool crampleSfxLoaded = false;
 
 // PRIVATE FUNCTION DECLARATIONS
 static void LoadPuzzleImage(void);
@@ -110,13 +121,78 @@ void game1Setup(void)
     game1ContinueRequested = 0;
     lives = MAX_LIVES;
 
+    if (!IsAudioDeviceReady())
+        InitAudioDevice();
+
+    if (!pageFlipSfxLoaded)
+    {
+        pageFlipSfx = LoadSound("assets/SFX/PAGES.wav");
+        if (pageFlipSfx.frameCount == 0)
+        {
+            TraceLog(LOG_ERROR, "GAME1: FAILED TO LOAD SFX: assets/SFX/PAGES.wav");
+        }
+        else
+        {
+            SetSoundVolume(pageFlipSfx, 0.8f);
+            pageFlipSfxLoaded = true;
+        }
+    }
+
+    if (!crampleSfxLoaded)
+    {
+        crampleSfx = LoadSound("assets/SFX/CRAMPLE.wav");
+        if (crampleSfx.frameCount == 0)
+        {
+            TraceLog(LOG_ERROR, "GAME1: FAILED TO LOAD SFX: assets/SFX/CRAMPLE.wav");
+        }
+        else
+        {
+            SetSoundVolume(crampleSfx, 0.8f);
+            crampleSfxLoaded = true;
+        }
+    }
+
+    if (!game1MusicLoaded)
+    {
+        game1Music = LoadMusicStream("assets/music/GAME1.mp3");
+        if (game1Music.stream.buffer == NULL)
+        {
+            TraceLog(LOG_ERROR, "GAME1: FAILED TO LOAD MUSIC: assets/music/GAME1.mp3");
+        }
+        else
+        {
+            game1Music.looping = true;
+            SetMusicVolume(game1Music, 0.8f);
+            game1MusicLoaded = true;
+            PlayMusicStream(game1Music);
+        }
+    }
+    else if (game1Music.stream.buffer != NULL)
+    {
+        game1Music.looping = true;
+        PlayMusicStream(game1Music);
+    }
+
     LoadPuzzleImage();
     ShufflePuzzle(puzzle);
 }
 
 int game1Update(void)
 {
+    if (game1MusicLoaded && game1Music.stream.buffer != NULL)
+    {
+        UpdateMusicStream(game1Music);
+    }
+
     Vector2 mouse = GetMousePosition();
+
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+    {
+        if (pageFlipSfxLoaded && pageFlipSfx.frameCount > 0)
+        {
+            PlaySound(pageFlipSfx);
+        }
+    }
 
     // Restart is available only after all three attempts have been lost.
     if (gameOver && IsKeyPressed(KEY_R))
@@ -124,6 +200,8 @@ int game1Update(void)
         lives = MAX_LIVES;
         game1ContinueRequested = 0;
         ShufflePuzzle(puzzle);
+        if (crampleSfxLoaded && crampleSfx.frameCount > 0)
+            PlaySound(crampleSfx);
     }
 
     if (state == G_FINISHED && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
@@ -167,7 +245,6 @@ int game1Update(void)
                     }
                     else if (moves >= MAX_MOVES)
                     {
-                        // One completed failed attempt costs one life.
                         lives--;
 
                         if (lives <= 0)
@@ -177,8 +254,9 @@ int game1Update(void)
                         }
                         else
                         {
-                            // Begin the next attempt with the same single image.
                             ShufflePuzzle(puzzle);
+                            if (crampleSfxLoaded && crampleSfx.frameCount > 0)
+                                PlaySound(crampleSfx);
                         }
                     }
                 }
@@ -244,6 +322,19 @@ void UnloadPuzzleImage(void)
     {
         UnloadTexture(G1_BG);
         G1_BG = (Texture2D){0};
+    }
+    if (pageFlipSfxLoaded)
+    {
+        UnloadSound(pageFlipSfx);
+        pageFlipSfx = (Sound){0};
+        pageFlipSfxLoaded = false;
+    }
+    if (game1MusicLoaded)
+    {
+        StopMusicStream(game1Music);
+        UnloadMusicStream(game1Music);
+        game1Music = (Music){0};
+        game1MusicLoaded = false;
     }
 }
 
